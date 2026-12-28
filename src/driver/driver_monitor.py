@@ -13,7 +13,8 @@ from .face_attribute import FaceAttributeModel, TemporalSunglassesGate
 DEFAULT_CONFIG = {
     "ear_closed": 0.22,
     "ear_consecutive_frames": 20,
-    "perclos_window_seconds": 60.0,
+    "perclos_window_seconds": 30.0,
+    "perclos_min_coverage_seconds": 30.0,
     "perclos_threshold": 0.30,
     "yaw_threshold_degrees": 20.0,
     "yaw_calibration_frames": 30,
@@ -454,10 +455,19 @@ class DriverMonitor:
         cutoff = now - window_seconds
         while self.perclos_buffer and self.perclos_buffer[0][0] < cutoff:
             self.perclos_buffer.pop(0)
-        perclos = (
-            sum(value for _, value in self.perclos_buffer) / len(self.perclos_buffer)
-            if self.perclos_buffer else 0.0
-        )
+        perclos = None
+        if len(self.perclos_buffer) >= 2:
+            coverage_seconds = (
+                self.perclos_buffer[-1][0] - self.perclos_buffer[0][0]
+            )
+            minimum_coverage = float(
+                self.config.get("perclos_min_coverage_seconds", window_seconds)
+            )
+            if coverage_seconds >= minimum_coverage:
+                perclos = (
+                    sum(value for _, value in self.perclos_buffer)
+                    / len(self.perclos_buffer)
+                )
 
         # --- Head Pose ---
         pose = get_head_pose(landmarks, w, h)
@@ -490,7 +500,7 @@ class DriverMonitor:
         if self.ear_counter >= self.config["ear_consecutive_frames"]:
             self.driver_state = "sleeping"
             alert_msg = "ALERT: Driver Sleeping!"
-        elif perclos >= self.config["perclos_threshold"]:
+        elif perclos is not None and perclos >= self.config["perclos_threshold"]:
             self.driver_state = "drowsy"
             alert_msg = "WARNING: Driver Drowsy!"
         elif (
@@ -509,7 +519,7 @@ class DriverMonitor:
         state_info = {
             "state":   self.driver_state,
             "ear":     round(ear, 3),
-            "perclos": round(perclos, 3),
+            "perclos": round(perclos, 3) if perclos is not None else None,
             "yaw":     round(yaw, 2) if yaw is not None else None,
             "yaw_raw": round(raw_yaw, 2) if raw_yaw is not None else None,
             "yaw_baseline": (
