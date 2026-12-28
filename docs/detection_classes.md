@@ -11,8 +11,8 @@ placeholder alert rules or UI labels as implemented sensors.
 | Transparent eyeglasses | FaceAttribNet ONNX | Reports eyeglasses separately from sunglasses. Not a guarantee that reflections never obscure an eye. |
 | Eye open / closed | FaceAttribNet probabilities, with EAR fallback | Used for sleeping and PERCLOS on visible-eye frames. Thresholds are provisional and need labelled calibration. |
 | Sleeping | Consecutive closed-eye frames | Implemented; duration threshold is configurable and not validated as a safety threshold. |
-| Drowsiness | Rolling closed-eye ratio | Implemented as a 60-second rolling binary closed-eye ratio (a PERCLOS proxy). It does not yet measure exact 80%-pupil occlusion; the 0.30 threshold is provisional and must be calibrated on labelled recordings. |
-| Head-turn distraction | MediaPipe landmarks + solvePnP canonical face model | Basic yaw-based proxy. Needs camera/person calibration and validation across head poses. It does not detect all forms of distraction or gaze direction. |
+| Drowsiness | Rolling closed-eye ratio | Implemented as a 30-second rolling binary closed-eye ratio (a PERCLOS proxy). It waits for a full interval before triggering. It does not yet measure exact 80%-pupil occlusion; the 0.30 threshold is provisional and must be calibrated on labelled recordings. |
+| Head-turn distraction | MediaPipe landmarks + solvePnP canonical face model | Basic yaw-based proxy. A neutral forward-facing baseline is collected for the first 30 valid frames after face detection. It needs validation across people and head poses and does not detect all forms of distraction or gaze direction. |
 | Phone | YOLOv8n COCO class 67 | Detects a phone-shaped object. It does not prove the driver is holding or using it. Detection now runs even if the eye channel is occluded. |
 
 ## Occupant monitoring
