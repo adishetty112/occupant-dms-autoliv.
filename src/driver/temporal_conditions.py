@@ -66,32 +66,49 @@ class EyeStateDebouncer:
 
 
 class SustainedEyeClosureTimer:
-    """Trigger after a continuous eye-closed interval reaches the duration."""
+    """Trigger after continuous closure supported by regularly arriving frames."""
 
-    def __init__(self, required_seconds: float = 3.0):
-        if required_seconds <= 0:
-            raise ValueError("required_seconds must be positive")
+    def __init__(
+        self,
+        required_seconds: float = 3.0,
+        maximum_observation_gap_seconds: float = 0.75,
+    ):
+        if required_seconds <= 0 or maximum_observation_gap_seconds <= 0:
+            raise ValueError("Timer durations must be positive")
         self.required_seconds = float(required_seconds)
+        self.maximum_observation_gap_seconds = float(maximum_observation_gap_seconds)
         self.started_at = None
+        self.last_observed_at = None
 
     def reset(self):
         self.started_at = None
+        self.last_observed_at = None
 
     def update(self, eyes_closed: bool, now: float | None = None) -> float:
         current = time.monotonic() if now is None else float(now)
-        if eyes_closed:
-            if self.started_at is None:
-                self.started_at = current
-            return max(0.0, current - self.started_at)
+        if not eyes_closed:
+            self.reset()
+            return 0.0
 
-        self.reset()
-        return 0.0
+        # A long processing/camera gap means closure was not continuously
+        # observed. Restart timing rather than assuming the eyes stayed shut.
+        if (
+            self.started_at is None
+            or self.last_observed_at is None
+            or current - self.last_observed_at > self.maximum_observation_gap_seconds
+        ):
+            self.started_at = current
+
+        self.last_observed_at = current
+        return max(0.0, current - self.started_at)
 
     def triggered(self, now: float | None = None) -> bool:
         current = time.monotonic() if now is None else float(now)
         return (
             self.started_at is not None
+            and self.last_observed_at is not None
             and current - self.started_at >= self.required_seconds
+            and current - self.last_observed_at <= self.maximum_observation_gap_seconds
         )
 
 
@@ -102,7 +119,7 @@ class RollingClosedEyeRatio:
         self,
         window_seconds: float = 30.0,
         minimum_coverage_seconds: float = 25.0,
-        maximum_sample_gap_seconds: float = 0.25,
+        maximum_sample_gap_seconds: float = 1.0,
     ):
         if window_seconds <= 0 or minimum_coverage_seconds <= 0:
             raise ValueError("Window and minimum coverage must be positive")
