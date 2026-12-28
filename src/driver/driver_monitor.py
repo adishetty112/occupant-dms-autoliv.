@@ -16,6 +16,7 @@ DEFAULT_CONFIG = {
     "perclos_window_seconds": 60.0,
     "perclos_threshold": 0.30,
     "yaw_threshold_degrees": 20.0,
+    "yaw_calibration_frames": 30,
     "attribute_model_path": "models/face_attrib_net.onnx",
     "attribute_inference_interval_frames": 3,
     "attribute_cpu_threads": 2,
@@ -203,6 +204,8 @@ class DriverMonitor:
         self.attribute_last = None
         self.visibility_last = None
         self.no_face_frames = 0
+        self.yaw_baseline_samples = []
+        self.yaw_baseline_degrees = None
 
         print("[DriverMonitor] Initialized with MediaPipe Face Mesh")
 
@@ -353,6 +356,8 @@ class DriverMonitor:
                 self.attribute_last = None
                 self.visibility_last = None
                 self.sunglasses_gate.reset()
+                self.yaw_baseline_samples.clear()
+                self.yaw_baseline_degrees = None
             return (self._draw(frame, state_info) if draw else frame), state_info
 
         self.no_face_frames = 0
@@ -457,9 +462,21 @@ class DriverMonitor:
         # --- Head Pose ---
         pose = get_head_pose(landmarks, w, h)
         if pose[0] is None:
-            pitch = yaw = roll = None
+            pitch = raw_yaw = roll = yaw = None
         else:
-            pitch, yaw, roll = pose
+            pitch, raw_yaw, roll = pose
+            if self.yaw_baseline_degrees is None:
+                self.yaw_baseline_samples.append(float(raw_yaw))
+                required = max(5, int(self.config.get("yaw_calibration_frames", 30)))
+                if len(self.yaw_baseline_samples) >= required:
+                    # Start the demo while facing forward; median rejects a
+                    # small number of noisy pose estimates during calibration.
+                    self.yaw_baseline_degrees = float(
+                        np.median(self.yaw_baseline_samples[-required:])
+                    )
+                yaw = 0.0
+            else:
+                yaw = float(raw_yaw - self.yaw_baseline_degrees)
 
         # --- Consecutive eye-closure duration ---
         if eye_closed:
@@ -476,9 +493,16 @@ class DriverMonitor:
         elif perclos >= self.config["perclos_threshold"]:
             self.driver_state = "drowsy"
             alert_msg = "WARNING: Driver Drowsy!"
-        elif yaw is not None and abs(yaw) > self.config["yaw_threshold_degrees"]:
+        elif (
+            self.yaw_baseline_degrees is not None
+            and yaw is not None
+            and abs(yaw) > self.config["yaw_threshold_degrees"]
+        ):
             self.driver_state = "distracted"
             alert_msg = "WARNING: Driver Distracted!"
+        elif self.yaw_baseline_degrees is None:
+            self.driver_state = "calibrating"
+            alert_msg = "CALIBRATING HEAD POSE - FACE FORWARD"
         else:
             self.driver_state = "alert"
 
@@ -487,6 +511,12 @@ class DriverMonitor:
             "ear":     round(ear, 3),
             "perclos": round(perclos, 3),
             "yaw":     round(yaw, 2) if yaw is not None else None,
+            "yaw_raw": round(raw_yaw, 2) if raw_yaw is not None else None,
+            "yaw_baseline": (
+                round(self.yaw_baseline_degrees, 2)
+                if self.yaw_baseline_degrees is not None else None
+            ),
+            "head_pose_calibrated": self.yaw_baseline_degrees is not None,
             "pitch":   round(pitch, 2) if pitch is not None else None,
             "alert":   alert_msg,
             "vision_status": "available",
@@ -528,6 +558,7 @@ class DriverMonitor:
             "phone_use":          (0, 0, 255),
             "no_face":            (128, 128, 128),
             "face_detected":      (255, 255, 0),
+            "calibrating":         (0, 165, 255),
             "vision_unavailable": (0, 0, 255),
         }
         color = color_map.get(state, (255, 255, 255))
