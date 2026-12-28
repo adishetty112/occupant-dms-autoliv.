@@ -28,7 +28,8 @@ jobs:
 
       - name: Compile thermal modules
         run: |
-          python -m py_compile             src/thermal/frame.py             src/thermal/preprocessing.py             src/thermal/onnx_driver_model.py             src/thermal/driver_monitor.py             src/thermal/opencv_source.py             src/driver/monitor_factory.py             tools/run_thermal_demo.py
+          python -m py_compile             src/thermal/frame.py             src/thermal/preprocessing.py             src/thermal/onnx_driver_model.py             src/thermal/driver_monitor.py             src/thermal/opencv_source.py             src/driver/monitor_factory.py             tools/run_thermal_demo.py \
+            tools/run_dms.py
 
       - name: Test thermal frame, preprocessing, and monitor
         run: |
