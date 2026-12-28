@@ -44,12 +44,29 @@ STATE_COLORS = {
     "unknown":            C_GRAY,
 }
 
-def normalize_frame(frame):
-    lab     = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
-    l, a, b = cv2.split(lab)
-    clahe   = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-    l       = clahe.apply(l)
-    return cv2.cvtColor(cv2.merge((l, a, b)), cv2.COLOR_LAB2BGR)
+def is_black_camera_frame(frame):
+    """Detect a stuck/empty virtual-camera image, not merely a dim scene."""
+    mean_intensity = float(np.mean(frame))
+    frame_variation = float(np.std(frame))
+    return mean_intensity < 1.0 and frame_variation < 1.5
+
+
+def draw_camera_warning(frame, message):
+    """Show camera-input faults without hiding the whole video."""
+    h, w = frame.shape[:2]
+    overlay = frame.copy()
+    box_w = min(w - 40, 820)
+    box_h = 92
+    x1 = max(20, (w - box_w) // 2)
+    y1 = max(20, (h - box_h) // 2)
+    cv2.rectangle(overlay, (x1, y1), (x1 + box_w, y1 + box_h), (0, 0, 120), -1)
+    cv2.addWeighted(overlay, 0.86, frame, 0.14, 0, frame)
+    cv2.putText(frame, message, (x1 + 20, y1 + 38),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.78, C_WHITE, 2, cv2.LINE_AA)
+    cv2.putText(frame, "Check Camo Studio: camera active, preview visible, phone connected.",
+                (x1 + 20, y1 + 68), cv2.FONT_HERSHEY_SIMPLEX, 0.48,
+                C_WHITE, 1, cv2.LINE_AA)
+    return frame
 
 def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
     h, w = frame.shape[:2]
@@ -237,8 +254,11 @@ def run_demo():
         print(f"[Demo] Recording {fw}x{fh} @ {recording_fps:.1f} FPS to {out_path}")
 
     print("[Demo] Running - press Q to stop")
-    start    = time.time()
-    alerts   = []
+    start = time.time()
+    alerts = []
+    frame_number = 0
+    black_frame_count = 0
+    first_frame_stats_logged = False
 
     while True:
         ret, frame = cap.read()
@@ -249,10 +269,31 @@ def run_demo():
         # CLAHE to the whole frame made the demo look processed and can distort
         # the green-channel signal used by rPPG.
         raw_frame = frame.copy()
+        frame_number += 1
+
+        frame_mean = float(np.mean(raw_frame))
+        frame_std = float(np.std(raw_frame))
+        if not first_frame_stats_logged:
+            print(
+                f"[Demo] First frame pixel statistics: "
+                f"mean={frame_mean:.2f}, std={frame_std:.2f}"
+            )
+            first_frame_stats_logged = True
+
+        if is_black_camera_frame(raw_frame):
+            black_frame_count += 1
+        else:
+            black_frame_count = 0
+
         detections = occupant_detector.detect(raw_frame)
         seat_map = occupant_detector.get_seat_map(detections)
         _, driver_info = driver_monitor.analyze(raw_frame, draw=False)
-        frame, vitals_info = rppg_monitor.analyze(raw_frame.copy())
+
+        # The demo recorder owns the single combined HUD. rPPG must return
+        # analysis only, otherwise its own bottom-left text overlaps the demo HUD.
+        frame, vitals_info = rppg_monitor.analyze(
+            raw_frame.copy(), draw_overlay=False
+        )
 
         # Occupant boxes
         frame = occupant_detector.draw(frame, detections)
@@ -266,7 +307,20 @@ def run_demo():
 
         # Draw HUD
         elapsed = time.time() - start
-        frame   = draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed)
+        frame = draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed)
+
+        # A camera can open successfully yet deliver a blank image. Detect this
+        # explicitly so a black preview is not mistaken for a rendering issue.
+        if black_frame_count >= 5:
+            frame = draw_camera_warning(
+                frame,
+                "CAMERA FEED IS BLACK - NO IMAGE RECEIVED",
+            )
+            if black_frame_count == 5:
+                print(
+                    "[Error] Camera opened but is delivering black frames. "
+                    "Check the live Camo preview, phone connection and selected lens."
+                )
 
         # Write frame
         if writer:
