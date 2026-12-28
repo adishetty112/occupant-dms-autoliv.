@@ -223,15 +223,19 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
     detections = seat_map.get("detections", [])
 
     right = (2 * w) // 3
-    cv2.putText(frame, "OCCUPANTS",
+    cv2.putText(frame, "VISIBLE OCCUPANTS",
                 (right, h - 118), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
-    cv2.putText(frame, f"{occupied} IN VEHICLE",
-                (right, h - 96), cv2.FONT_HERSHEY_SIMPLEX, 0.7, C_ORANGE, 2)
-    for i, det in enumerate(detections[:3]):
-        cv2.putText(frame,
-                    f"Seat {i+1}: {det['label'].upper()} ({int(det['confidence']*100)}%)",
-                    (right, h - 72 + i * 18),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.4, C_WHITE, 1)
+    people = seat_map.get("persons_detected", 0)
+    pets = seat_map.get("pets_detected", 0)
+    cv2.putText(frame, f"{people} PEOPLE  |  {pets} PETS",
+                (right, h - 96), cv2.FONT_HERSHEY_SIMPLEX, 0.62, C_ORANGE, 2)
+    for i, det in enumerate(detections[:2]):
+        cv2.putText(
+            frame,
+            f"{det['label'].upper()}: {int(det['confidence'] * 100)}%",
+            (right, h - 70 + i * 18),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1,
+        )
 
     # --- Alert banner ---
     if alerts:
@@ -351,7 +355,7 @@ def run_demo():
         new_alerts += alert_engine.process_driver_state(driver_info)
         new_alerts += alert_engine.process_vitals(vitals_info)
         new_alerts += alert_engine.process_occupants(seat_map)
-        alerts = new_alerts
+        alerts = alert_engine.get_active_alerts()
 
         # Draw HUD
         elapsed = time.time() - start
