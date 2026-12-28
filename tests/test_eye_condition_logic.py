@@ -37,9 +37,8 @@ class EyeStateDebouncerTests(unittest.TestCase):
 class SustainedEyeClosureTimerTests(unittest.TestCase):
     def test_three_second_closure_triggers_sleeping(self):
         timer = SustainedEyeClosureTimer(required_seconds=3.0)
-        timer.update(True, now=10.0)
-        timer.update(True, now=11.0)
-        timer.update(True, now=12.0)
+        for frame in range(91):
+            timer.update(True, now=10.0 + frame / 30.0)
         self.assertFalse(timer.triggered(now=12.99))
         self.assertTrue(timer.triggered(now=13.0))
 
