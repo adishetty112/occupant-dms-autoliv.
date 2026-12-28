@@ -205,6 +205,20 @@ class DriverMonitor:
 
         print("[DriverMonitor] Initialized with MediaPipe Face Mesh")
 
+    def _detect_phone(self, frame):
+        """Detect the COCO cell-phone class independently of eye visibility."""
+        detected_box = None
+        try:
+            results = self.yolo(frame, conf=0.4, verbose=False)
+            for result in results:
+                for box in result.boxes:
+                    if int(box.cls[0]) == 67:  # COCO class 67: cell phone
+                        detected_box = [int(v) for v in box.xyxy[0].tolist()]
+                        return detected_box
+        except Exception as exc:
+            print(f"[DriverMonitor] Phone detector error: {exc}")
+        return detected_box
+
     def _predict_eye_visibility(self, frame, landmarks):
         """Classify sunglasses with FaceAttribNet and debounce its probability."""
         if self.attribute_model is None or self.attribute_model_status != "available":
@@ -342,6 +356,17 @@ class DriverMonitor:
 
         self.no_face_frames = 0
         landmarks = result.multi_face_landmarks[0].landmark
+
+        # Phone detection is independent of eye visibility. Previously the
+        # function returned early for sunglasses before this detector ran.
+        phone_box = self._detect_phone(frame)
+        state_info["phone_detected"] = phone_box is not None
+        if phone_box is not None:
+            x1, y1, x2, y2 = phone_box
+            cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
+            cv2.putText(frame, "PHONE DETECTED", (x1, max(20, y1 - 10)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+
         visibility = self._predict_eye_visibility(frame, landmarks)
         attributes = visibility.get("attributes", {})
         state_info.update({
@@ -381,6 +406,12 @@ class DriverMonitor:
                 state_info.update({
                     "state": "face_detected",
                     "alert": "CHECKING EYE VISIBILITY",
+                })
+
+            if phone_box is not None:
+                state_info.update({
+                    "state": "phone_use",
+                    "alert": "ALERT: Phone detected; eye monitoring status shown separately.",
                 })
             return (self._draw(frame, state_info) if draw else frame), state_info
 
@@ -456,20 +487,12 @@ class DriverMonitor:
             "right_eye_open_probability": attributes.get("right_eye_open"),
         }
 
-        # Phone detection using YOLOv8
-        yolo_results = self.yolo(frame, conf=0.4, verbose=False)
-        for result in yolo_results:
-            for box in result.boxes:
-                if int(box.cls[0]) == 67:  # COCO class 67 = cell phone
-                    x1, y1, x2, y2 = [int(v) for v in box.xyxy[0].tolist()]
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
-                    cv2.putText(frame, "PHONE DETECTED",
-                        (x1, y1 - 10),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.7, (0, 0, 255), 2)
-                    self.driver_state = "phone_use"
-                    state_info["state"] = "phone_use"
-                    state_info["alert"] = "ALERT: Phone Use Detected!"
+        # Phone-use object result was computed independently above.
+        if phone_box is not None:
+            self.driver_state = "phone_use"
+            state_info["state"] = "phone_use"
+            state_info["phone_detected"] = True
+            state_info["alert"] = "ALERT: Phone Detected Near Driver!"
 
         # --- Draw on Frame ---
         if draw:
