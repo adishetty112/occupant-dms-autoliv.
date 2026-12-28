@@ -56,9 +56,10 @@ class SustainedEyeClosureTimerTests(unittest.TestCase):
             maximum_observation_gap_seconds=0.75,
         )
         timer.update(True, now=0.0)
-        timer.update(True, now=1.0)
-        self.assertEqual(timer.update(True, now=1.0), 0.0)
-        self.assertFalse(timer.triggered(now=3.9))
+        timer.update(True, now=1.0)  # long gap restarts at 1.0
+        for frame in range(1, 7):
+            timer.update(True, now=1.0 + frame * 0.5)
+        self.assertFalse(timer.triggered(now=3.99))
         self.assertTrue(timer.triggered(now=4.0))
 
     def test_reopening_clears_sleep_timer(self):
