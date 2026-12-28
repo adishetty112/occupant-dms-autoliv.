@@ -208,45 +208,60 @@ class SustainedConditionTimer:
 
 
 class HeadTurnDebouncer:
-    """Median-smooth yaw and require a sustained large turn before alerting."""
+    """Detect sustained head-away motion on both yaw and pitch axes."""
 
     def __init__(
         self,
-        enter_degrees: float = 32.0,
-        exit_degrees: float = 20.0,
-        persist_seconds: float = 1.5,
-        clear_seconds: float = 0.6,
+        enter_degrees: float = 25.0,
+        exit_degrees: float = 15.0,
+        persist_seconds: float = 1.0,
+        clear_seconds: float = 0.5,
         history_size: int = 7,
         missing_timeout_seconds: float = 0.5,
+        pitch_enter_degrees: float = 20.0,
+        pitch_exit_degrees: float = 12.0,
     ):
         if not 0 <= exit_degrees < enter_degrees:
             raise ValueError("Require 0 <= exit_degrees < enter_degrees")
+        if not 0 <= pitch_exit_degrees < pitch_enter_degrees:
+            raise ValueError("Require 0 <= pitch_exit_degrees < pitch_enter_degrees")
         if persist_seconds <= 0 or clear_seconds < 0 or missing_timeout_seconds <= 0:
             raise ValueError("Invalid head-turn timing configuration")
         self.enter_degrees = float(enter_degrees)
         self.exit_degrees = float(exit_degrees)
+        self.pitch_enter_degrees = float(pitch_enter_degrees)
+        self.pitch_exit_degrees = float(pitch_exit_degrees)
         self.persist_seconds = float(persist_seconds)
         self.clear_seconds = float(clear_seconds)
         self.missing_timeout_seconds = float(missing_timeout_seconds)
         self.history = deque(maxlen=max(3, int(history_size)))
+        self.pitch_history = deque(maxlen=max(3, int(history_size)))
         self.candidate_since = None
         self.clear_since = None
         self.last_valid_at = None
         self.active = False
         self.smoothed_yaw = None
+        self.smoothed_pitch = None
 
     def reset(self):
         self.history.clear()
+        self.pitch_history.clear()
         self.candidate_since = None
         self.clear_since = None
         self.last_valid_at = None
         self.active = False
         self.smoothed_yaw = None
+        self.smoothed_pitch = None
 
-    def update(self, yaw_degrees: float | None, now: float | None = None) -> dict:
+    def update(
+        self,
+        yaw_degrees: float | None,
+        now: float | None = None,
+        pitch_degrees: float | None = None,
+    ) -> dict:
         current = time.monotonic() if now is None else float(now)
 
-        if yaw_degrees is None:
+        if yaw_degrees is None and pitch_degrees is None:
             if self.last_valid_at is not None and (
                 current - self.last_valid_at > self.missing_timeout_seconds
             ):
@@ -254,16 +269,37 @@ class HeadTurnDebouncer:
             return {
                 "active": self.active,
                 "yaw": self.smoothed_yaw,
+                "pitch": self.smoothed_pitch,
                 "candidate_seconds": 0.0,
             }
 
         self.last_valid_at = current
-        self.history.append(float(yaw_degrees))
-        self.smoothed_yaw = float(median(self.history))
-        magnitude = abs(self.smoothed_yaw)
+        if yaw_degrees is not None:
+            self.history.append(float(yaw_degrees))
+            self.smoothed_yaw = float(median(self.history))
+        if pitch_degrees is not None:
+            self.pitch_history.append(float(pitch_degrees))
+            self.smoothed_pitch = float(median(self.pitch_history))
+
+        yaw_outside_enter = (
+            self.smoothed_yaw is not None
+            and abs(self.smoothed_yaw) >= self.enter_degrees
+        )
+        pitch_outside_enter = (
+            self.smoothed_pitch is not None
+            and abs(self.smoothed_pitch) >= self.pitch_enter_degrees
+        )
+        yaw_within_exit = (
+            self.smoothed_yaw is None
+            or abs(self.smoothed_yaw) <= self.exit_degrees
+        )
+        pitch_within_exit = (
+            self.smoothed_pitch is None
+            or abs(self.smoothed_pitch) <= self.pitch_exit_degrees
+        )
 
         if not self.active:
-            if magnitude >= self.enter_degrees:
+            if yaw_outside_enter or pitch_outside_enter:
                 if self.candidate_since is None:
                     self.candidate_since = current
                 elif current - self.candidate_since >= self.persist_seconds:
@@ -272,7 +308,7 @@ class HeadTurnDebouncer:
             else:
                 self.candidate_since = None
         else:
-            if magnitude <= self.exit_degrees:
+            if yaw_within_exit and pitch_within_exit:
                 if self.clear_since is None:
                     self.clear_since = current
                 elif current - self.clear_since >= self.clear_seconds:
@@ -289,5 +325,6 @@ class HeadTurnDebouncer:
         return {
             "active": self.active,
             "yaw": self.smoothed_yaw,
+            "pitch": self.smoothed_pitch,
             "candidate_seconds": candidate_seconds,
         }
