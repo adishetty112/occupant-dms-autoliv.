@@ -22,18 +22,19 @@ DEFAULT_CONFIG = {
     "ear_closed": 0.22,
     "sleep_closed_seconds": 3.0,
     "sleep_max_observation_gap_seconds": 0.75,
-    "perclos_window_seconds": 30.0,
-    "perclos_min_coverage_seconds": 25.0,
-    "perclos_threshold": 0.20,
-    "drowsy_confirm_seconds": 2.0,
+    "perclos_window_seconds": 10.0,
+    "perclos_min_coverage_seconds": 6.0,
+    "perclos_threshold": 0.25,
+    "drowsy_confirm_seconds": 0.5,
+    "drowsy_recovery_seconds": 0.4,
     "perclos_max_sample_gap_seconds": 1.0,
     "ear_open": 0.28,
     "yaw_calibration_frames": 45,
     "head_turn_enter_degrees": 25.0,
     "head_turn_exit_degrees": 15.0,
-    "head_turn_persist_seconds": 1.0,
-    "head_turn_clear_seconds": 0.5,
-    "head_turn_history_size": 7,
+    "head_turn_persist_seconds": 0.5,
+    "head_turn_clear_seconds": 0.25,
+    "head_turn_history_size": 3,
     "head_pitch_enter_degrees": 20.0,
     "head_pitch_exit_degrees": 12.0,
     "attribute_model_path": "models/face_attrib_net.onnx",
@@ -214,14 +215,19 @@ class DriverMonitor:
             ),
         )
         self.drowsy_timer = SustainedConditionTimer(
-            required_seconds=self.config.get("drowsy_confirm_seconds", 2.0),
+            required_seconds=self.config.get("drowsy_confirm_seconds", 0.5),
+        )
+        # Once eyes reopen, clear a stale drowsiness label quickly even while
+        # older closures are still present in the rolling ratio window.
+        self.drowsy_recovery_timer = SustainedConditionTimer(
+            required_seconds=self.config.get("drowsy_recovery_seconds", 0.4),
         )
         self.head_turn_filter = HeadTurnDebouncer(
-            enter_degrees=self.config.get("head_turn_enter_degrees", 32.0),
-            exit_degrees=self.config.get("head_turn_exit_degrees", 20.0),
-            persist_seconds=self.config.get("head_turn_persist_seconds", 1.5),
-            clear_seconds=self.config.get("head_turn_clear_seconds", 0.6),
-            history_size=self.config.get("head_turn_history_size", 7),
+            enter_degrees=self.config.get("head_turn_enter_degrees", 25.0),
+            exit_degrees=self.config.get("head_turn_exit_degrees", 15.0),
+            persist_seconds=self.config.get("head_turn_persist_seconds", 0.5),
+            clear_seconds=self.config.get("head_turn_clear_seconds", 0.25),
+            history_size=self.config.get("head_turn_history_size", 3),
             pitch_enter_degrees=self.config.get("head_pitch_enter_degrees", 20.0),
             pitch_exit_degrees=self.config.get("head_pitch_exit_degrees", 12.0),
         )
@@ -482,6 +488,7 @@ class DriverMonitor:
             self.eye_closure_timer.reset()
             self.closed_eye_ratio.reset()
             self.drowsy_timer.reset()
+            self.drowsy_recovery_timer.reset()
             self.head_turn_filter.update(None)
             self.perclos_buffer.clear()
             self.driver_state = "no_face"
@@ -539,6 +546,7 @@ class DriverMonitor:
             self.eye_closure_timer.reset()
             self.closed_eye_ratio.reset()
             self.drowsy_timer.reset()
+            self.drowsy_recovery_timer.reset()
             self.perclos_buffer.clear()
             self.driver_state = "vision_unavailable" if visibility["vision_status"] in (
                 "occluded", "model_missing", "model_error"
@@ -644,6 +652,14 @@ class DriverMonitor:
             and perclos >= float(self.config.get("perclos_threshold", 0.20))
         )
         drowsy_duration = self.drowsy_timer.update(drowsy_condition, now=now)
+        eyes_open_duration = self.drowsy_recovery_timer.update(
+            stable_drowsy_eye_state == "open",
+            now=now,
+        )
+        if self.drowsy_recovery_timer.triggered(now=now):
+            # Clear immediately after a brief sustained reopening; do not wait
+            # for the rest of the 10-second rolling window to age out.
+            self.drowsy_timer.reset()
         drowsy = self.drowsy_timer.triggered(now=now)
 
         # Head-turn state is computed once per frame by the debounced pose path.
@@ -689,7 +705,10 @@ class DriverMonitor:
                 1.0, closed_duration / self.eye_closure_timer.required_seconds
             ),
             "drowsy_condition_seconds": round(drowsy_duration, 2),
-            "drowsy_threshold": float(self.config.get("perclos_threshold", 0.20)),
+            "drowsy_threshold": float(self.config.get("perclos_threshold", 0.25)),
+            "drowsy_window_seconds": float(self.config.get("perclos_window_seconds", 10.0)),
+            "drowsy_condition_seconds": round(drowsy_duration, 2),
+            "drowsy_recovery_seconds": round(eyes_open_duration, 2),
             "pitch": round(pitch, 2) if pitch is not None else None,
             "alert": alert_msg,
             "vision_status": "available",
