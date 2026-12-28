@@ -78,6 +78,7 @@ class AlertEngine:
         self.log_path      = Path(log_path) if log_path is not None else DEFAULT_LOG_PATH
         self.alert_history = []
         self.last_alerts   = {}   # cooldown tracker
+        self.current_driver_state = "alert"
         self.COOLDOWN_SEC  = 5    # don't repeat same alert within 5s
 
         print("[AlertEngine] Initialized")
@@ -117,6 +118,7 @@ class AlertEngine:
         driver_info = {state, ear, perclos, yaw, pitch, alert}
         """
         state  = driver_info.get("state", "alert")
+        self.current_driver_state = state
         alerts = []
 
         if state in ALERT_RULES and not self._is_on_cooldown(state):
@@ -199,6 +201,13 @@ class AlertEngine:
         now = time.time()
         active = []
         for alert_type, timestamp in self.last_alerts.items():
+            # Drowsy/distraction warnings represent current states, not events
+            # that should remain on screen for the full 10-second event TTL.
+            if (
+                alert_type in ("drowsy", "distracted")
+                and self.current_driver_state != alert_type
+            ):
+                continue
             if now - timestamp < 10:
                 rule = ALERT_RULES.get(alert_type, {})
                 level = rule.get("level", AlertLevel.INFO)
