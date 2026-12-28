@@ -173,6 +173,82 @@ class DriverMonitor:
 
         print("[DriverMonitor] Initialized with MediaPipe Face Mesh")
 
+    def _predict_eye_visibility(self, frame, landmarks):
+        """Classify sunglasses with FaceAttribNet and debounce its probability."""
+        if self.attribute_model is None:
+            return {
+                "vision_status": "model_missing",
+                "eye_visibility": "model_missing",
+                "eyes_reliable": False,
+                "attributes": {},
+                "sunglasses_probability": None,
+            }
+
+        if not face_geometry_is_valid(landmarks, frame.shape[1], frame.shape[0]):
+            return {
+                "vision_status": "checking",
+                "eye_visibility": "checking",
+                "eyes_reliable": False,
+                "attributes": {},
+                "sunglasses_probability": None,
+            }
+
+        self.attribute_frame_count += 1
+        interval = max(1, int(self.config.get("attribute_inference_interval_frames", 3)))
+        should_infer = self.attribute_last is None or (
+            self.attribute_frame_count % interval == 0
+        )
+
+        if should_infer:
+            try:
+                prediction = self.attribute_model.predict(frame, landmarks)
+            except Exception as exc:
+                self.attribute_model_error = str(exc)
+                return {
+                    "vision_status": "model_error",
+                    "eye_visibility": "model_error",
+                    "eyes_reliable": False,
+                    "attributes": {},
+                    "sunglasses_probability": None,
+                }
+
+            if prediction is None:
+                return {
+                    "vision_status": "checking",
+                    "eye_visibility": "checking",
+                    "eyes_reliable": False,
+                    "attributes": {},
+                    "sunglasses_probability": None,
+                }
+
+            self.attribute_last = prediction
+            self.visibility_last = self.sunglasses_gate.update(
+                prediction["sunglasses"]
+            )
+
+        if self.visibility_last is None or self.attribute_last is None:
+            status = "checking"
+        else:
+            status = self.visibility_last["status"]
+
+        if status == "sunglasses":
+            vision_status = "occluded"
+        elif status == "visible":
+            vision_status = "available"
+        else:
+            vision_status = "checking"
+
+        return {
+            "vision_status": vision_status,
+            "eye_visibility": status,
+            "eyes_reliable": vision_status == "available",
+            "attributes": self.attribute_last or {},
+            "sunglasses_probability": (
+                self.visibility_last["probability"]
+                if self.visibility_last is not None else None
+            ),
+        }
+
     def analyze(self, frame, draw=True):
         h, w = frame.shape[:2]
         rgb   = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -190,21 +266,51 @@ class DriverMonitor:
         }
 
         if not result.multi_face_landmarks:
-            return frame, state_info
+            self.ear_counter = 0
+            self.perclos_buffer.clear()
+            self.driver_state = "no_face"
+            return (self._draw(frame, state_info) if draw else frame), state_info
 
         landmarks = result.multi_face_landmarks[0].landmark
+        visibility = self._predict_eye_visibility(frame, landmarks)
+        attributes = visibility.get("attributes", {})
+        state_info.update({
+            "vision_status": visibility["vision_status"],
+            "eyes_reliable": visibility["eyes_reliable"],
+            "eye_visibility": visibility["eye_visibility"],
+            "sunglasses_probability": visibility.get("sunglasses_probability"),
+            "eyeglasses_probability": attributes.get("eyeglasses"),
+            "left_eye_open_probability": attributes.get("left_eye_open"),
+            "right_eye_open_probability": attributes.get("right_eye_open"),
+        })
 
-        if not eye_measurement_is_reliable(frame, landmarks, self.config):
-            self.unreliable_eye_frames += 1
+        if visibility["vision_status"] != "available":
             self.ear_counter = 0
-            if self.unreliable_eye_frames >= self.config["occlusion_frames"]:
+            self.perclos_buffer.clear()
+            self.driver_state = "vision_unavailable" if visibility["vision_status"] in (
+                "occluded", "model_missing", "model_error"
+            ) else "face_detected"
+
+            if visibility["vision_status"] == "occluded":
                 state_info.update({
                     "state": "vision_unavailable",
-                    "vision_status": "occluded",
-                    "alert": "VISION OCCLUDED - USE BACKUP SENSORS",
+                    "alert": "DARK SUNGLASSES DETECTED - EYE MONITORING UNAVAILABLE",
+                })
+            elif visibility["vision_status"] == "model_missing":
+                state_info.update({
+                    "state": "vision_unavailable",
+                    "alert": "EYE ATTRIBUTE MODEL MISSING - RUN MODEL DOWNLOAD",
+                })
+            elif visibility["vision_status"] == "model_error":
+                state_info.update({
+                    "state": "vision_unavailable",
+                    "alert": "EYE ATTRIBUTE MODEL ERROR - CHECK MODEL INSTALLATION",
                 })
             else:
-                state_info.update({"state": "face_detected", "vision_status": "checking"})
+                state_info.update({
+                    "state": "face_detected",
+                    "alert": "CHECKING EYE VISIBILITY",
+                })
             return (self._draw(frame, state_info) if draw else frame), state_info
 
         self.unreliable_eye_frames = 0
