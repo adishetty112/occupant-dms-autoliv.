@@ -165,8 +165,13 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
                 (12, h - 140), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
     cv2.putText(frame, state.upper(),
                 (12, h - 118), cv2.FONT_HERSHEY_SIMPLEX, 0.85, state_color, 2)
-    cv2.putText(frame, f"EAR: {ear_display}    CLOSED-EYE RATIO: {perclos_display}",
-                (12, h - 94), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
+    ratio_limit = float(driver_info.get("drowsy_threshold", 0.20))
+    ratio_text = (
+        f"{perclos * 100:.1f}% / {ratio_limit * 100:.0f}% limit"
+        if perclos_value is not None else "collecting valid eye samples"
+    )
+    cv2.putText(frame, f"EAR: {ear_display}   30s CLOSED-EYE RATIO: {ratio_text}",
+                (12, h - 94), cv2.FONT_HERSHEY_SIMPLEX, 0.40, C_WHITE, 1)
     # FaceAttribNet separates dark sunglasses from clear lenses and bare eyes.
     vision_status = driver_info.get("vision_status", "unavailable")
     eyes_reliable = driver_info.get("eyes_reliable", False)
@@ -207,9 +212,17 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
     pose_ready = driver_info.get("head_pose_calibrated", False)
     yaw_text = f"{float(yaw_value):.1f} deg" if yaw_value is not None else "N/A"
     pose_text = "READY" if pose_ready else "CALIBRATING - FACE FORWARD"
-    cv2.putText(frame, f"Head turn: {yaw_text}  |  {pose_text}",
-                (12, h - 44), cv2.FONT_HERSHEY_SIMPLEX, 0.40,
-                C_GREEN if pose_ready else C_ORANGE, 1)
+    closed_seconds = float(driver_info.get("eyes_closed_seconds", 0.0))
+    sleep_limit = float(driver_info.get("sleeping_threshold_seconds", 3.0))
+    eye_state = str(driver_info.get("eye_state", "uncertain")).upper()
+    sleep_color = C_RED if driver_info.get("state") == "sleeping" else (
+        C_ORANGE if eye_state == "CLOSED" else C_GREEN
+    )
+    cv2.putText(
+        frame,
+        f"EYE STATE: {eye_state}   SLEEP TIMER: {closed_seconds:.1f}/{sleep_limit:.1f}s",
+        (12, h - 44), cv2.FONT_HERSHEY_SIMPLEX, 0.40, sleep_color, 1,
+    )
 
     # Middle column - vitals
     bpm     = vitals_info.get("bpm") or 0
