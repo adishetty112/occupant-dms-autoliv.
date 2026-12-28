@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import json
 import random
+import os
 from pathlib import Path
 
 import cv2
@@ -21,8 +22,8 @@ DATA_ROOT = Path(
     )
 )
 MANIFEST = REPO_ROOT / "data" / "processed" / "sftl_gray_manifest.jsonl"
-CHECKPOINT = REPO_ROOT / "models" / "thermal_landmarks_resnet18_best.pt"
-OUTPUT_DIR = REPO_ROOT / "reports" / "sftl_test_visuals"
+CHECKPOINT = Path(os.environ.get("SFTL_CHECKPOINT", str(REPO_ROOT / "models" / "thermal_landmarks_resnet18_best.pt")))
+OUTPUT_DIR = Path(os.environ.get("SFTL_VISUAL_OUTPUT", str(REPO_ROOT / "reports" / "sftl_test_visuals_aug")))
 
 IMAGE_WIDTH = 256
 IMAGE_HEIGHT = 192
