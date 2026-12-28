@@ -170,7 +170,8 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
         f"{perclos * 100:.1f}% / {ratio_limit * 100:.0f}% limit"
         if perclos_value is not None else "collecting valid eye samples"
     )
-    cv2.putText(frame, f"EAR: {ear_display}   30s CLOSED-EYE RATIO: {ratio_text}",
+    ratio_window = float(driver_info.get("drowsy_window_seconds", 10.0))
+    cv2.putText(frame, f"EAR: {ear_display}   {ratio_window:g}s CLOSED-EYE RATIO: {ratio_text}",
                 (12, h - 94), cv2.FONT_HERSHEY_SIMPLEX, 0.40, C_WHITE, 1)
     # FaceAttribNet separates dark sunglasses from clear lenses and bare eyes.
     vision_status = driver_info.get("vision_status", "unavailable")
