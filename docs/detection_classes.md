@@ -9,9 +9,9 @@ placeholder alert rules or UI labels as implemented sensors.
 |---|---|---|
 | Sunglasses / eye occlusion | FaceAttribNet ONNX | Implemented as a face-level attribute prediction with temporal smoothing. Must be validated on the target camera, especially NIR. |
 | Transparent eyeglasses | FaceAttribNet ONNX | Reports eyeglasses separately from sunglasses. Not a guarantee that reflections never obscure an eye. |
-| Eye open / closed | FaceAttribNet probabilities, with EAR fallback | Used for sleeping and PERCLOS on visible-eye frames. Thresholds are provisional and need labelled calibration. |
-| Sleeping | Consecutive closed-eye frames | Implemented; duration threshold is configurable and not validated as a safety threshold. |
-| Drowsiness | Rolling closed-eye ratio | Implemented as a 30-second rolling binary closed-eye ratio (a PERCLOS proxy). It waits for a full interval before triggering. It does not yet measure exact 80%-pupil occlusion; the 0.30 threshold is provisional and must be calibrated on labelled recordings. |
+| Eye open / closed | FaceAttribNet left/right eye-open probabilities, with two-eye EAR fallback | Stable eye states are debounced. If either eye is clearly classified open, bilateral sleeping closure is rejected. Thresholds remain provisional and require labelled calibration. |
+| Sleeping | Continuous bilateral eye closure timer | Triggers after 3.0 seconds of closed-eye observations. A confirmed reopening, loss of eye visibility, face loss, or observation gap over 0.75 seconds resets the timer. |
+| Drowsiness | Time-weighted bilateral closed-eye ratio | Uses a 30-second rolling window, at least 25 seconds of valid eye observations, a provisional 0.20 ratio threshold, and 2 seconds of sustained threshold exceedance. This is a binary closed-eye proxy, not standards-compliant PERCLOS (80%-pupil-occlusion measurement). |
 | Head-turn distraction | MediaPipe landmarks + solvePnP canonical face model | Basic yaw-based proxy. A neutral forward-facing baseline is collected for the first 30 valid frames after face detection. It needs validation across people and head poses and does not detect all forms of distraction or gaze direction. |
 | Phone | YOLOv8n COCO class 67 | Detects a phone-shaped object. It does not prove the driver is holding or using it. Detection now runs even if the eye channel is occluded. |
 
