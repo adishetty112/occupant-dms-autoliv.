@@ -168,8 +168,8 @@ from the same recording as independent train/test samples.
 
 | Alert | Current trigger source |
 |---|---|
-| Sleeping | Consecutive closed-eye predictions / EAR fallback |
-| Drowsy | 30-second rolling binary closed-eye ratio proxy |
+| Sleeping | Both eyes must be classified closed continuously for 3 seconds; the timer resets on reopening, loss of face/eye visibility, or a long observation gap. |
+| Drowsy | Time-weighted bilateral closed-eye ratio over 30 seconds; requires at least 25 seconds of valid observations, a 20% ratio, then 2 seconds above threshold. This is a proxy, not standards-compliant PERCLOS. |
 | Distracted | Head yaw relative to neutral startup baseline |
 | Phone detected | YOLOv8 COCO phone object detection |
 | High / low heart rate | Experimental rPPG BPM estimate |
