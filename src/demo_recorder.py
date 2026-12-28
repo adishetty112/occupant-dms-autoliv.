@@ -70,34 +70,50 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
     # --- Driver state box ---
     state       = driver_info.get("state", "unknown")
     state_color = STATE_COLORS.get(state, C_GRAY)
-    ear         = driver_info.get("ear") or 0
-    perclos     = driver_info.get("perclos") or 0
-    yaw         = driver_info.get("yaw") or 0
+    ear_value      = driver_info.get("ear")
+    perclos_value  = driver_info.get("perclos")
+    ear            = float(ear_value) if ear_value is not None else 0.0
+    perclos        = float(perclos_value) if perclos_value is not None else 0.0
+    ear_display    = f"{ear:.3f}" if ear_value is not None else "N/A"
+    perclos_display = f"{perclos:.3f}" if perclos_value is not None else "N/A"
+    yaw            = driver_info.get("yaw") or 0
 
     # Left column - driver state
     cv2.putText(frame, "DRIVER STATE",
                 (12, h - 118), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
     cv2.putText(frame, state.upper(),
                 (12, h - 96), cv2.FONT_HERSHEY_SIMPLEX, 0.85, state_color, 2)
-    cv2.putText(frame, f"EAR     : {ear}",
+    cv2.putText(frame, f"EAR     : {ear_display}",
                 (12, h - 72), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
-    cv2.putText(frame, f"PERCLOS : {perclos}",
+    cv2.putText(frame, f"PERCLOS : {perclos_display}",
                 (12, h - 54), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
-    # Explicit eye-visibility status from DriverMonitor. This is important
-    # for sunglasses/occlusion: do not display EAR/PERCLOS as valid when eyes
-    # are not reliably visible.
+    # FaceAttribNet separates dark sunglasses from clear lenses and bare eyes.
     vision_status = driver_info.get("vision_status", "unavailable")
     eyes_reliable = driver_info.get("eyes_reliable", False)
+    sunglasses_probability = driver_info.get("sunglasses_probability")
+    eyeglasses_probability = driver_info.get("eyeglasses_probability")
+
     if state == "no_face":
         eye_label, eye_color = "NO FACE", C_GRAY
+    elif vision_status == "occluded":
+        eye_label, eye_color = "SUNGLASSES DETECTED", C_RED
+    elif vision_status == "model_missing":
+        eye_label, eye_color = "MODEL MISSING - RUN DOWNLOAD", C_RED
+    elif vision_status == "model_error":
+        eye_label, eye_color = "MODEL ERROR - CHECK INSTALL", C_RED
     elif eyes_reliable and vision_status == "available":
-        eye_label, eye_color = "VISIBLE", C_GREEN
-    elif vision_status == "occluded" or state == "vision_unavailable":
-        eye_label, eye_color = "OCCLUDED / CHECK GLASSES", C_RED
+        if eyeglasses_probability is not None and eyeglasses_probability >= 0.5:
+            eye_label, eye_color = "EYES VISIBLE (CLEAR GLASSES)", C_GREEN
+        else:
+            eye_label, eye_color = "EYES VISIBLE", C_GREEN
     else:
-        eye_label, eye_color = "CHECKING", C_ORANGE
+        eye_label, eye_color = "CHECKING EYE VISIBILITY", C_ORANGE
 
-    cv2.putText(frame, f"Eyes    : {eye_label}",
+    confidence_text = (
+        f"  Sunglasses: {float(sunglasses_probability):.2f}"
+        if sunglasses_probability is not None else ""
+    )
+    cv2.putText(frame, f"Eyes: {eye_label}{confidence_text}",
                 (12, h - 36), cv2.FONT_HERSHEY_SIMPLEX, 0.42, eye_color, 1)
 
     # Middle column - vitals
