@@ -14,6 +14,7 @@ from .temporal_conditions import (
     RollingClosedEyeRatio,
     SustainedConditionTimer,
     SustainedEyeClosureTimer,
+    classify_drowsiness_eye_state,
 )
 
 # --- Constants ---
@@ -89,40 +90,6 @@ def calculate_ear(landmarks, eye_indices, image_w, image_h):
     B = distance.euclidean(pts[2], pts[4])
     C = distance.euclidean(pts[0], pts[3])
     return (A + B) / (2.0 * C) if C > 1e-6 else None
-
-
-def classify_drowsiness_eye_state(
-    left_open_probability,
-    right_open_probability,
-    left_ear,
-    right_ear,
-    closed_probability=0.45,
-    open_probability=0.60,
-    ear_closed=0.25,
-    ear_open=0.30,
-):
-    """Classify eye closure for drowsiness independently of the sleep timer.
-
-    The more permissive drowsiness thresholds address intermediate model
-    probabilities without changing the stricter sleeping classifier.
-    """
-    probabilities = (left_open_probability, right_open_probability)
-    if all(value is not None and np.isfinite(value) for value in probabilities):
-        left_score, right_score = map(float, probabilities)
-        if left_score <= closed_probability and right_score <= closed_probability:
-            return "closed"
-        # A confidently open eye rejects bilateral closure.
-        if max(left_score, right_score) >= open_probability:
-            return "open"
-
-    ears = (left_ear, right_ear)
-    if all(value is not None and np.isfinite(value) for value in ears):
-        left_value, right_value = map(float, ears)
-        if left_value <= ear_closed and right_value <= ear_closed:
-            return "closed"
-        if left_value >= ear_open and right_value >= ear_open:
-            return "open"
-    return "uncertain"
 
 
 def face_geometry_is_valid(landmarks, image_w, image_h):
