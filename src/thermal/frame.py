@@ -68,12 +68,53 @@ class ThermalFrame:
         object.__setattr__(self, "timestamp_ns", int(self.timestamp_ns))
 
 
+@dataclass(frozen=True)
+class ThermalPreviewFrame:
+    """Color UVC preview that is not safe for thermal model inference.
+
+    Many thermal cameras expose a three-channel false-color preview over UVC.
+    Some RGB webcams do too. Without a vendor SDK or documented raw thermal
+    channel, these pixels cannot be assumed to represent sensor temperature.
+    This type exists only so the demo can display the feed without crashing;
+    ThermalDriverMonitor deliberately accepts ThermalFrame only.
+    """
+
+    pixels: NDArray[np.generic]
+    timestamp_ns: int
+    reason: str = "three_channel_preview_not_validated_as_radiometric_thermal"
+    sensor_id: str | None = None
+
+    def __post_init__(self) -> None:
+        pixels = np.asarray(self.pixels)
+        if pixels.ndim != 3 or pixels.shape[2] not in (3, 4):
+            raise ValueError(
+                "ThermalPreviewFrame.pixels must have 3 or 4 color channels"
+            )
+        if pixels.size == 0:
+            raise ValueError("ThermalPreviewFrame.pixels cannot be empty")
+        if not np.issubdtype(pixels.dtype, np.number):
+            raise TypeError(f"Unsupported preview pixel dtype: {pixels.dtype}")
+        if np.issubdtype(pixels.dtype, np.floating) and not np.isfinite(pixels).all():
+            raise ValueError("Thermal preview contains NaN or infinite values")
+        if isinstance(self.timestamp_ns, bool) or not isinstance(
+            self.timestamp_ns, (int, np.integer)
+        ):
+            raise TypeError("timestamp_ns must be an integer monotonic timestamp")
+        if int(self.timestamp_ns) < 0:
+            raise ValueError("timestamp_ns cannot be negative")
+        object.__setattr__(self, "pixels", pixels)
+        object.__setattr__(self, "timestamp_ns", int(self.timestamp_ns))
+
+
+ThermalSourceFrame = ThermalFrame | ThermalPreviewFrame
+
+
 @runtime_checkable
 class ThermalSource(Protocol):
     """Minimal interface implemented by a camera-SDK-specific adapter."""
 
-    def read(self) -> ThermalFrame | None:
-        """Return the next frame, or None when no frame is currently available."""
+    def read(self) -> ThermalSourceFrame | None:
+        """Return raw thermal data, a display-only color preview, or None when unavailable."""
         ...
 
     def close(self) -> None:
