@@ -8,7 +8,13 @@ import tomllib
 import time
 
 from .face_attribute import FaceAttributeModel, TemporalSunglassesGate
-from .temporal_conditions import HeadTurnDebouncer, SustainedEyeClosureTimer
+from .temporal_conditions import (
+    EyeStateDebouncer,
+    HeadTurnDebouncer,
+    RollingClosedEyeRatio,
+    SustainedConditionTimer,
+    SustainedEyeClosureTimer,
+)
 
 # --- Constants ---
 DEFAULT_CONFIG = {
@@ -16,8 +22,10 @@ DEFAULT_CONFIG = {
     "sleep_closed_seconds": 3.0,
     "sleep_gap_tolerance_seconds": 0.12,
     "perclos_window_seconds": 30.0,
-    "perclos_min_coverage_seconds": 30.0,
-    "perclos_threshold": 0.30,
+    "perclos_min_coverage_seconds": 25.0,
+    "perclos_threshold": 0.20,
+    "drowsy_confirm_seconds": 2.0,
+    "ear_open": 0.28,
     "yaw_calibration_frames": 45,
     "head_turn_enter_degrees": 32.0,
     "head_turn_exit_degrees": 20.0,
@@ -174,9 +182,20 @@ class DriverMonitor:
         self.perclos_buffer = []
         self.driver_state = "alert"
         self.unreliable_eye_frames = 0
+        self.eye_state_filter = EyeStateDebouncer(
+            closed_confirm_frames=2,
+            open_confirm_frames=2,
+            uncertain_hold_seconds=0.12,
+        )
         self.eye_closure_timer = SustainedEyeClosureTimer(
             required_seconds=self.config.get("sleep_closed_seconds", 3.0),
-            gap_tolerance_seconds=self.config.get("sleep_gap_tolerance_seconds", 0.12),
+        )
+        self.closed_eye_ratio = RollingClosedEyeRatio(
+            window_seconds=self.config.get("perclos_window_seconds", 30.0),
+            minimum_coverage_seconds=self.config.get("perclos_min_coverage_seconds", 25.0),
+        )
+        self.drowsy_timer = SustainedConditionTimer(
+            required_seconds=self.config.get("drowsy_confirm_seconds", 2.0),
         )
         self.head_turn_filter = HeadTurnDebouncer(
             enter_degrees=self.config.get("head_turn_enter_degrees", 32.0),
@@ -409,7 +428,10 @@ class DriverMonitor:
         if not result.multi_face_landmarks:
             self.no_face_frames += 1
             self.ear_counter = 0
+            self.eye_state_filter.reset()
             self.eye_closure_timer.reset()
+            self.closed_eye_ratio.reset()
+            self.drowsy_timer.reset()
             self.head_turn_filter.update(None)
             self.perclos_buffer.clear()
             self.driver_state = "no_face"
@@ -459,7 +481,10 @@ class DriverMonitor:
 
         if visibility["vision_status"] != "available":
             self.ear_counter = 0
+            self.eye_state_filter.reset()
             self.eye_closure_timer.reset()
+            self.closed_eye_ratio.reset()
+            self.drowsy_timer.reset()
             self.perclos_buffer.clear()
             self.driver_state = "vision_unavailable" if visibility["vision_status"] in (
                 "occluded", "model_missing", "model_error"
@@ -503,79 +528,51 @@ class DriverMonitor:
 
         self.unreliable_eye_frames = 0
 
-        # --- EAR plus learned eye-open probabilities ---
+        # --- Combine learned eye-open scores with two-eye EAR fallback ---
         left_ear = calculate_ear(landmarks, LEFT_EYE, w, h)
         right_ear = calculate_ear(landmarks, RIGHT_EYE, w, h)
-        if left_ear is None or right_ear is None:
-            state_info.update({"state": "face_detected", "vision_status": "checking"})
-            return (self._draw(frame, state_info) if draw else frame), state_info
-        ear = (left_ear + right_ear) / 2.0
+        ear = (
+            (left_ear + right_ear) / 2.0
+            if left_ear is not None and right_ear is not None else None
+        )
 
         model_eye_state = visibility.get("eye_state", "uncertain")
-        if model_eye_state == "closed":
-            eye_closed = 1
-        elif model_eye_state == "open":
-            eye_closed = 0
-        else:
-            # Fall back to calibrated EAR only when the attribute model is
-            # uncertain. Never use EAR when sunglasses/vision are unavailable.
-            eye_closed = 1 if ear < self.config["ear_closed"] else 0
+        raw_eye_state = model_eye_state if model_eye_state in ("open", "closed") else "uncertain"
 
-        # Maintain a time-based rolling closed-eye ratio. The older code used
-        # only 90 frames (~3 seconds at 30 FPS) and an 0.80 threshold, which made
-        # the drowsy state practically indistinguishable from prolonged closure.
-        # Literature commonly computes PERCLOS over 30-60 second windows; this
-        # binary model output remains a proxy, not calibrated 80%-pupil coverage.
+        # Use EAR only when the learned eye classifier is uncertain. Require
+        # BOTH eyes to be below the closure threshold so a wink or head tilt
+        # cannot be mistaken for sleeping.
+        if raw_eye_state == "uncertain" and left_ear is not None and right_ear is not None:
+            ear_closed = float(self.config.get("ear_closed", 0.22))
+            ear_open = float(self.config.get("ear_open", max(ear_closed + 0.05, ear_closed * 1.25)))
+            if left_ear <= ear_closed and right_ear <= ear_closed:
+                raw_eye_state = "closed"
+            elif left_ear >= ear_open and right_ear >= ear_open:
+                raw_eye_state = "open"
+
         now = time.monotonic()
-        self.perclos_buffer.append((now, eye_closed))
-        window_seconds = max(
-            1.0, float(self.config.get("perclos_window_seconds", 60.0))
-        )
-        cutoff = now - window_seconds
-        while self.perclos_buffer and self.perclos_buffer[0][0] < cutoff:
-            self.perclos_buffer.pop(0)
-        perclos = None
-        if len(self.perclos_buffer) >= 2:
-            coverage_seconds = (
-                self.perclos_buffer[-1][0] - self.perclos_buffer[0][0]
-            )
-            minimum_coverage = float(
-                self.config.get("perclos_min_coverage_seconds", window_seconds)
-            )
-            if coverage_seconds >= minimum_coverage:
-                perclos = (
-                    sum(value for _, value in self.perclos_buffer)
-                    / len(self.perclos_buffer)
-                )
+        stable_eye_state = self.eye_state_filter.update(raw_eye_state, now=now)
 
-        # --- Head Pose ---
-        pose = get_head_pose(landmarks, w, h)
-        if pose[0] is None:
-            pitch = raw_yaw = roll = yaw = None
-        else:
-            pitch, raw_yaw, roll = pose
-            if self.yaw_baseline_degrees is None:
-                self.yaw_baseline_samples.append(float(raw_yaw))
-                required = max(5, int(self.config.get("yaw_calibration_frames", 30)))
-                if len(self.yaw_baseline_samples) >= required:
-                    # Start the demo while facing forward; median rejects a
-                    # small number of noisy pose estimates during calibration.
-                    self.yaw_baseline_degrees = float(
-                        np.median(self.yaw_baseline_samples[-required:])
-                    )
-                yaw = 0.0
-            else:
-                yaw = float(raw_yaw - self.yaw_baseline_degrees)
+        # Time-weighted rolling closure ratio; uncertain frames are excluded.
+        self.closed_eye_ratio.update(stable_eye_state, now=now)
+        perclos = self.closed_eye_ratio.value(now=now)
 
-        # --- Time-based eye-closure duration ---
-        closed_duration = self.eye_closure_timer.update(bool(eye_closed))
+        # --- Time-based sleeping and drowsiness conditions ---
+        eyes_closed = stable_eye_state == "closed"
+        closed_duration = self.eye_closure_timer.update(eyes_closed, now=now)
         self.ear_counter = int(round(closed_duration * 1000.0))
-        sleeping = self.eye_closure_timer.triggered()
+        sleeping = self.eye_closure_timer.triggered(now=now)
 
-        # The yaw filter is updated independently near the top of analyze().
-        # Do not trigger on a single noisy frame or a small natural glance.
-        filtered_yaw = head_info["yaw"]
-        yaw = filtered_yaw
+        drowsy_condition = (
+            perclos is not None
+            and perclos >= float(self.config.get("perclos_threshold", 0.20))
+        )
+        drowsy_duration = self.drowsy_timer.update(drowsy_condition, now=now)
+        drowsy = self.drowsy_timer.triggered(now=now)
+
+        # Head-turn state is computed once per frame by the debounced pose path.
+        yaw = head_info["yaw"]
+        pitch = head_info["pitch"]
         head_turn_active = bool(head_info["head_turn_active"])
 
         # --- Determine Driver State ---
@@ -583,13 +580,13 @@ class DriverMonitor:
 
         if sleeping:
             self.driver_state = "sleeping"
-            alert_msg = "CRITICAL: Eyes continuously closed for 3 seconds!"
-        elif perclos is not None and perclos >= self.config["perclos_threshold"]:
+            alert_msg = "CRITICAL: Driver eyes closed continuously for 3 seconds!"
+        elif drowsy:
             self.driver_state = "drowsy"
-            alert_msg = "WARNING: Sustained drowsiness pattern detected."
+            alert_msg = "WARNING: Sustained closed-eye ratio indicates drowsiness."
         elif head_turn_active:
             self.driver_state = "distracted"
-            alert_msg = "WARNING: Sustained head turn away from road detected."
+            alert_msg = "WARNING: Sustained head turn detected."
         elif not head_info["head_pose_calibrated"]:
             self.driver_state = "calibrating"
             alert_msg = "CALIBRATING HEAD POSE - FACE FORWARD"
@@ -597,9 +594,10 @@ class DriverMonitor:
             self.driver_state = "alert"
 
         state_info = {
-            "state":   self.driver_state,
-            "ear":     round(ear, 3),
+            "state": self.driver_state,
+            "ear": round(ear, 3) if ear is not None else None,
             "perclos": round(perclos, 3) if perclos is not None else None,
+            "closed_eye_ratio": round(perclos, 3) if perclos is not None else None,
             "yaw": round(yaw, 2) if yaw is not None else None,
             "yaw_raw": head_info["yaw_raw"],
             "yaw_baseline": (
@@ -611,12 +609,18 @@ class DriverMonitor:
             "head_turn_candidate_seconds": head_info["head_turn_candidate_seconds"],
             "eyes_closed_seconds": round(closed_duration, 2),
             "sleeping_threshold_seconds": self.eye_closure_timer.required_seconds,
-            "pitch": round(head_info["pitch"], 2) if head_info["pitch"] is not None else None,
-            "alert":   alert_msg,
+            "sleeping_progress": min(
+                1.0, closed_duration / self.eye_closure_timer.required_seconds
+            ),
+            "drowsy_condition_seconds": round(drowsy_duration, 2),
+            "drowsy_threshold": float(self.config.get("perclos_threshold", 0.20)),
+            "pitch": round(pitch, 2) if pitch is not None else None,
+            "alert": alert_msg,
             "vision_status": "available",
             "eyes_reliable": True,
             "eye_visibility": "visible",
-            "eye_state": model_eye_state,
+            "eye_state": stable_eye_state,
+            "raw_eye_state": raw_eye_state,
             "sunglasses_probability": visibility.get("sunglasses_probability"),
             "eyeglasses_probability": attributes.get("eyeglasses"),
             "left_eye_open_probability": attributes.get("left_eye_open"),
@@ -625,7 +629,7 @@ class DriverMonitor:
         }
 
         # Phone-use object result was computed independently above.
-        if phone_box is not None:
+        if phone_box is not None and state_info["state"] not in ("sleeping", "drowsy"):
             self.driver_state = "phone_use"
             state_info["state"] = "phone_use"
             state_info["phone_detected"] = True
