@@ -40,6 +40,7 @@ STATE_COLORS = {
     "distracted":         (0, 220, 255),
     "phone_use":          C_RED,
     "face_detected":      (255, 255, 0),
+    "calibrating":         C_ORANGE,
     "vision_unavailable": C_RED,
     "no_face":            C_GRAY,
     "unknown":            C_GRAY,
@@ -145,7 +146,7 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
 
     # --- Semi-transparent bottom panel ---
     overlay2 = frame.copy()
-    cv2.rectangle(overlay2, (0, h - 140), (w, h), (10, 10, 20), -1)
+    cv2.rectangle(overlay2, (0, h - 160), (w, h), (10, 10, 20), -1)
     cv2.addWeighted(overlay2, 0.78, frame, 0.22, 0, frame)
 
     # --- Driver state box ---
@@ -161,13 +162,11 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
 
     # Left column - driver state
     cv2.putText(frame, "DRIVER STATE",
-                (12, h - 118), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
+                (12, h - 140), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
     cv2.putText(frame, state.upper(),
-                (12, h - 96), cv2.FONT_HERSHEY_SIMPLEX, 0.85, state_color, 2)
-    cv2.putText(frame, f"EAR     : {ear_display}",
-                (12, h - 72), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
-    cv2.putText(frame, f"PERCLOS : {perclos_display}",
-                (12, h - 54), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
+                (12, h - 118), cv2.FONT_HERSHEY_SIMPLEX, 0.85, state_color, 2)
+    cv2.putText(frame, f"EAR: {ear_display}    CLOSED-EYE RATIO: {perclos_display}",
+                (12, h - 94), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
     # FaceAttribNet separates dark sunglasses from clear lenses and bare eyes.
     vision_status = driver_info.get("vision_status", "unavailable")
     eyes_reliable = driver_info.get("eyes_reliable", False)
@@ -194,8 +193,23 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
         f"  Sunglasses: {float(sunglasses_probability):.2f}"
         if sunglasses_probability is not None else ""
     )
-    cv2.putText(frame, f"Eyes: {eye_label}{confidence_text}",
-                (12, h - 36), cv2.FONT_HERSHEY_SIMPLEX, 0.42, eye_color, 1)
+    left_eye_probability = driver_info.get("left_eye_open_probability")
+    right_eye_probability = driver_info.get("right_eye_open_probability")
+    eye_scores_text = (
+        f"  Open L/R: {float(left_eye_probability):.2f}/{float(right_eye_probability):.2f}"
+        if left_eye_probability is not None and right_eye_probability is not None
+        else ""
+    )
+    cv2.putText(frame, f"Eyes: {eye_label}{confidence_text}{eye_scores_text}",
+                (12, h - 70), cv2.FONT_HERSHEY_SIMPLEX, 0.40, eye_color, 1)
+
+    yaw_value = driver_info.get("yaw")
+    pose_ready = driver_info.get("head_pose_calibrated", False)
+    yaw_text = f"{float(yaw_value):.1f} deg" if yaw_value is not None else "N/A"
+    pose_text = "READY" if pose_ready else "CALIBRATING - FACE FORWARD"
+    cv2.putText(frame, f"Head turn: {yaw_text}  |  {pose_text}",
+                (12, h - 44), cv2.FONT_HERSHEY_SIMPLEX, 0.40,
+                C_GREEN if pose_ready else C_ORANGE, 1)
 
     # Middle column - vitals
     bpm     = vitals_info.get("bpm") or 0
@@ -207,16 +221,16 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
 
     mid = w // 3
     cv2.putText(frame, "VITAL SIGNS",
-                (mid, h - 118), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
+                (mid, h - 140), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
     cv2.putText(frame, f"{bpm} BPM" if bpm > 0 else "Collecting...",
-                (mid, h - 96), cv2.FONT_HERSHEY_SIMPLEX, 0.85,
+                (mid, h - 118), cv2.FONT_HERSHEY_SIMPLEX, 0.85,
                 C_BLUE if bpm > 0 else C_GRAY, 2)
     cv2.putText(frame, f"Breathing : {breath} /min",
-                (mid, h - 72), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
+                (mid, h - 94), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
     cv2.putText(frame, f"Stress    : {stress.upper()}",
-                (mid, h - 54), cv2.FONT_HERSHEY_SIMPLEX, 0.42, stress_color, 1)
+                (mid, h - 74), cv2.FONT_HERSHEY_SIMPLEX, 0.42, stress_color, 1)
     cv2.putText(frame, f"Signal    : {quality}",
-                (mid, h - 36), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
+                (mid, h - 54), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
 
     # Right column - occupants
     occupied   = seat_map.get("total_occupied", 0)
@@ -224,16 +238,16 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
 
     right = (2 * w) // 3
     cv2.putText(frame, "VISIBLE OCCUPANTS",
-                (right, h - 118), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
+                (right, h - 140), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
     people = seat_map.get("persons_detected", 0)
     pets = seat_map.get("pets_detected", 0)
     cv2.putText(frame, f"{people} PEOPLE  |  {pets} PETS",
-                (right, h - 96), cv2.FONT_HERSHEY_SIMPLEX, 0.62, C_ORANGE, 2)
+                (right, h - 118), cv2.FONT_HERSHEY_SIMPLEX, 0.62, C_ORANGE, 2)
     for i, det in enumerate(detections[:2]):
         cv2.putText(
             frame,
             f"{det['label'].upper()}: {int(det['confidence'] * 100)}%",
-            (right, h - 70 + i * 18),
+            (right, h - 94 + i * 18),
             cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1,
         )
 
