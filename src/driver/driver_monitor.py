@@ -707,7 +707,6 @@ class DriverMonitor:
             "drowsy_condition_seconds": round(drowsy_duration, 2),
             "drowsy_threshold": float(self.config.get("perclos_threshold", 0.25)),
             "drowsy_window_seconds": float(self.config.get("perclos_window_seconds", 10.0)),
-            "drowsy_condition_seconds": round(drowsy_duration, 2),
             "drowsy_recovery_seconds": round(eyes_open_duration, 2),
             "pitch": round(pitch, 2) if pitch is not None else None,
             "alert": alert_msg,
