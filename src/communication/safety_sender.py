@@ -20,6 +20,7 @@ STATE_LEVELS = {
     "distracted": 1,
     "sleeping": 2,
     "phone_use": 2,
+    "vision_unavailable": 2,
 }
 
 
@@ -50,14 +51,32 @@ class SafetySender:
     def payload(driver_info: dict[str, Any]) -> dict[str, Any]:
         state = driver_info.get("state", "alert")
         vision_status = driver_info.get("vision_status", "unavailable")
-        reason = "vision_occluded" if vision_status == "occluded" else state
+        if vision_status == "occluded":
+            reason = "vision_occluded"
+        elif vision_status in ("model_missing", "model_error", "unavailable"):
+            reason = f"vision_{vision_status}"
+        elif vision_status == "checking":
+            reason = "vision_checking"
+        else:
+            reason = state
+
+        if vision_status in ("occluded", "model_missing", "model_error", "unavailable"):
+            level = 2
+        elif vision_status == "checking":
+            level = 1
+        else:
+            level = STATE_LEVELS.get(state, 2)
+
         return {
-            "level": STATE_LEVELS.get(state, 0),
+            "level": level,
             "ear": driver_info.get("ear"),
             "perclos": driver_info.get("perclos"),
             "reason": reason,
             "vision_status": vision_status,
             "vision_available": vision_status == "available",
+            "eye_visibility": driver_info.get("eye_visibility"),
+            "sunglasses_probability": driver_info.get("sunglasses_probability"),
+            "eyeglasses_probability": driver_info.get("eyeglasses_probability"),
         }
 
     def send(self, driver_info: dict[str, Any]) -> bool:
