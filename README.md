@@ -21,6 +21,16 @@ An AI-powered automotive safety system for real-time occupant classification, dr
 This branch is a **research/demo prototype** for driver monitoring and basic
 occupant presence detection. It is not an automotive-qualified safety system.
 
+## Frozen normal-camera baseline
+
+This branch preserves the existing non-thermal RGB/webcam pipeline as the
+reference implementation. It uses the current OpenCV camera path, MediaPipe
+Face Mesh, FaceAttribNet ONNX, YOLOv8n COCO, and experimental rPPG components.
+Thermal-camera capture, thermal-specific models, and RGB/thermal sensor fusion
+are **not included**. Develop those later on a separate feature branch; do not
+replace or mix thermal logic into this baseline. The optional OV9281/850 nm
+near-infrared setup described in the Pi validation guide is NIR, not thermal.
+
 ## Implemented in this branch
 
 ### Driver monitoring
@@ -30,8 +40,10 @@ occupant presence detection. It is not an automotive-qualified safety system.
   when the eye channel is classified as occluded or the model is unavailable.
 - Sleeping uses consecutive closed-eye predictions, with EAR as a fallback
   when the learned eye state is uncertain.
-- Drowsiness uses a 30-second rolling closed-eye ratio. This is a **PERCLOS
-  proxy**, not a calibrated measurement of 80%-pupil occlusion.
+- Drowsiness uses a 10-second rolling bilateral closed-eye ratio, with at least
+  6 seconds of valid coverage, a 25% threshold, 0.5-second confirmation, and
+  0.4-second open-eye recovery. This is a responsive prototype **PERCLOS
+  proxy**, not a standards-calibrated measurement.
 - Head-turn distraction uses a canonical face model and a short neutral
   forward-facing calibration at startup.
 - Phone detection uses YOLOv8 COCO class 67. It detects a phone object near the
@@ -169,7 +181,7 @@ from the same recording as independent train/test samples.
 | Alert | Current trigger source |
 |---|---|
 | Sleeping | Both eyes must be classified closed continuously for 3 seconds; the timer resets on reopening, loss of face/eye visibility, or a long observation gap. |
-| Drowsy | Time-weighted bilateral closed-eye ratio over 30 seconds; requires at least 25 seconds of valid observations, a 20% ratio, then 2 seconds above threshold. This is a proxy, not standards-compliant PERCLOS. |
+| Drowsy | Time-weighted bilateral closed-eye ratio over 10 seconds; requires at least 6 seconds of valid observations and a 25% ratio, then 0.5 seconds of confirmation. It clears after 0.4 seconds of continuously open eyes. This is a prototype proxy, not standards-compliant PERCLOS. |
 | Distracted | Head yaw relative to neutral startup baseline |
 | Phone detected | YOLOv8 COCO phone object detection |
 | High / low heart rate | Experimental rPPG BPM estimate |
