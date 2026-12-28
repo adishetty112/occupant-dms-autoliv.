@@ -13,10 +13,14 @@ class DrowsinessConfigTests(unittest.TestCase):
 
         self.assertEqual(config["sleep_closed_seconds"], 3.0)
         self.assertEqual(config["sleep_max_observation_gap_seconds"], 0.75)
-        self.assertEqual(config["perclos_window_seconds"], 30.0)
-        self.assertEqual(config["perclos_min_coverage_seconds"], 25.0)
-        self.assertEqual(config["perclos_threshold"], 0.20)
-        self.assertEqual(config["drowsy_confirm_seconds"], 2.0)
+        self.assertEqual(config["perclos_window_seconds"], 10.0)
+        self.assertEqual(config["perclos_min_coverage_seconds"], 6.0)
+        self.assertEqual(config["perclos_threshold"], 0.25)
+        self.assertEqual(config["drowsy_confirm_seconds"], 0.5)
+        self.assertEqual(config["drowsy_recovery_seconds"], 0.4)
+        self.assertEqual(config["head_turn_persist_seconds"], 0.5)
+        self.assertEqual(config["head_turn_clear_seconds"], 0.25)
+        self.assertEqual(config["head_turn_history_size"], 3)
 
 
 if __name__ == "__main__":
