@@ -68,13 +68,26 @@ storage and annotation; display normalization must never replace model input.
 
 ## Camera selection
 
-The existing RGB demo remains unchanged and remains the default.
+Use the unified launcher for either modality. The existing RGB demo remains
+unchanged and remains the default.
 
-- RGB: `DMS_CAMERA_MODE=rgb` (default).
-- Thermal driver pipeline: use `python tools/run_thermal_demo.py` and set
-  `DMS_THERMAL_CAMERA_INDEX` / `DMS_THERMAL_UNITS` as required.
+```powershell
+# Existing normal camera
+$env:DMS_CAMERA_MODE = "rgb"
+python tools/run_dms.py
 
-The monitor factory can also select the backend:
+# Thermal camera
+$env:DMS_CAMERA_MODE = "thermal"
+$env:DMS_THERMAL_CAMERA_INDEX = "0"
+$env:DMS_THERMAL_UNITS = "grayscale"
+python tools/run_dms.py
+```
+
+Thermal camera index and units can also be set in `config/thermal.toml`.
+For radiometric input, use `raw_counts`, `celsius`, or `kelvin` and set
+matching fixed `input_min` / `input_max` values in that file.
+
+The monitor factory can also select the backend programmatically:
 
 ```python
 from driver.monitor_factory import create_driver_monitor
