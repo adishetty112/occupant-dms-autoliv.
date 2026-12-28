@@ -42,7 +42,8 @@ class RPPGMonitor:
         # Results
         self.bpm             = 0
         self.breathing_rate  = 0
-        self.stress_level    = "normal"
+        self.stress_level    = "unknown"
+        self.no_face_frames = 0
 
         print("[RPPGMonitor] Initialized")
 
@@ -127,7 +128,7 @@ class RPPGMonitor:
         return round(breaths_per_min, 1)
 
     def _calculate_stress(self, bpm):
-        """Simple stress estimation based on BPM."""
+        """Return a BPM band proxy only; this is not physiological stress detection."""
         if bpm == 0:
             return "unknown"
         elif bpm < 60:
@@ -158,10 +159,26 @@ class RPPGMonitor:
         }
 
         if not result.multi_face_landmarks:
+            self.no_face_frames += 1
+            vitals["signal_quality"] = "no_face"
+            if self.no_face_frames >= FPS * 2:
+                self.green_buffer.clear()
+                self.time_buffer.clear()
+                self.frame_count = 0
+                self.bpm = 0
+                self.breathing_rate = 0
+                self.stress_level = "unknown"
+                vitals.update({
+                    "bpm": 0,
+                    "breathing_rate": 0,
+                    "stress": "unknown",
+                    "signal_quality": "no_face",
+                })
             if draw_overlay:
                 frame = self._draw(frame, vitals, roi_box=None)
             return frame, vitals
 
+        self.no_face_frames = 0
         landmarks = result.multi_face_landmarks[0].landmark
 
         # Get forehead ROI
