@@ -2,16 +2,23 @@
 
 ## Pi 5 + OV9281 acceptance run
 
-1. Connect the OV9281 and 850 nm illuminator, confirm the camera appears in
+1. Install ONNX Runtime and download the FaceAttribNet model using
+   `python tools/download_face_attribute_model.py`. Confirm that
+   `models/face_attrib_net.onnx` exists and its checksum is verified.
+2. Connect the OV9281 and 850 nm illuminator, confirm the camera appears in
    `rpicam-hello --list-cameras`, then start the service from `src/` with
    `python main.py`.
-2. Run in a dark cabin for at least 15 minutes with the illuminator on. Record
-   the FPS reported by the camera pipeline and Pi temperature; accept only a
-   sustained 30 FPS or more without thermal throttling. The processing path
-   applies CLAHE to mono OV9281 frames before they reach MediaPipe.
-3. Verify at least one run with no eyewear, clear glasses, and dark sunglasses.
-   With dark glasses the output must become `vision_status: "occluded"` after
-   the configured debounce, never `sleeping` based on synthetic eye landmarks.
+3. Run in a dark cabin for at least 15 minutes. Record FPS and Pi temperature;
+   verify sustained performance without thermal throttling. FaceAttribNet was
+   demonstrated on visible-light face imagery in its published examples. Its
+   behaviour on monochrome OV9281/850 nm near-infrared frames is **not
+   established** by those examples and must be validated separately before
+   relying on the sunglasses result for that camera.
+4. Test no eyewear, transparent glasses, dark sunglasses, tinted lenses,
+   head turns, and transitions when glasses are put on/removed. Confirm that
+   clear eyes return to `vision_status: "available"`, while detected sunglasses
+   produce `vision_status: "occluded"` and suppress EAR/PERCLOS. Missing or
+   failed models must remain unavailable, not be treated as clear eyes.
 
 ## EAR calibration
 
