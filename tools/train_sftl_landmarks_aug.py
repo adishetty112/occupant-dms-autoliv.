@@ -382,8 +382,13 @@ def main() -> None:
         BASE_CHECKPOINT, map_location="cpu", weights_only=False
     )
     model.load_state_dict(baseline["model_state_dict"], strict=True)
-    print("Loaded baseline validation error:",
-          baseline.get("best_val_error_px", "unknown"))
+    baseline_val_error = float(baseline.get("best_val_error_px", float("inf")))
+    print("Loaded baseline validation error:", baseline_val_error)
+
+    # Keep the original model as the fallback unless augmentation fine-tuning
+    # beats its validation error. This prevents replacing it with a worse model.
+    torch.save(baseline, OUTPUT_CHECKPOINT)
+    print("Initialized augmented output with baseline fallback.")
 
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=LEARNING_RATE, weight_decay=1e-4
@@ -393,7 +398,7 @@ def main() -> None:
     )
 
     OUTPUT_CHECKPOINT.parent.mkdir(parents=True, exist_ok=True)
-    best_val_error = float("inf")
+    best_val_error = baseline_val_error
     epochs_without_improvement = 0
 
     for epoch in range(1, MAX_EPOCHS + 1):
