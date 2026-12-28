@@ -2,8 +2,42 @@
 from __future__ import annotations
 
 import time
+from math import isfinite
 from collections import deque
 from statistics import median
+
+
+def classify_drowsiness_eye_state(
+    left_open_probability,
+    right_open_probability,
+    left_ear,
+    right_ear,
+    closed_probability=0.45,
+    open_probability=0.60,
+    ear_closed=0.25,
+    ear_open=0.30,
+):
+    """Classify drowsiness eye closure independently of the sleep classifier.
+
+    Intermediate model scores are handled by a wider drowsiness-only band;
+    EAR is used when the learned scores are ambiguous or unavailable.
+    """
+    probabilities = (left_open_probability, right_open_probability)
+    if all(value is not None and isfinite(float(value)) for value in probabilities):
+        left_score, right_score = map(float, probabilities)
+        if left_score <= closed_probability and right_score <= closed_probability:
+            return "closed"
+        if max(left_score, right_score) >= open_probability:
+            return "open"
+
+    ears = (left_ear, right_ear)
+    if all(value is not None and isfinite(float(value)) for value in ears):
+        left_value, right_value = map(float, ears)
+        if left_value <= ear_closed and right_value <= ear_closed:
+            return "closed"
+        if left_value >= ear_open and right_value >= ear_open:
+            return "open"
+    return "uncertain"
 
 
 class EyeStateDebouncer:
