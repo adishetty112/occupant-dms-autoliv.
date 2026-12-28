@@ -18,6 +18,7 @@ WINDOW_NAME = "Autoliv DMS - Live Demo"
 # Camera 1 reported 1280x720 on this setup and is likely the Camo virtual camera.
 # Override without editing code, e.g. PowerShell: $env:DMS_CAMERA_INDEX = "0"
 CAMERA_INDEX = int(os.environ.get("DMS_CAMERA_INDEX", "1"))
+CAMERA_BACKEND = os.environ.get("DMS_CAMERA_BACKEND", "AUTO").upper()
 CAMERA_WIDTH = 1280
 CAMERA_HEIGHT = 720
 FPS = 30
@@ -67,6 +68,61 @@ def draw_camera_warning(frame, message):
                 (x1 + 20, y1 + 68), cv2.FONT_HERSHEY_SIMPLEX, 0.48,
                 C_WHITE, 1, cv2.LINE_AA)
     return frame
+
+def open_camera_feed():
+    """Open the selected camera and accept only a backend returning real frames."""
+    backends = {"MSMF": cv2.CAP_MSMF, "DSHOW": cv2.CAP_DSHOW}
+    if CAMERA_BACKEND == "AUTO":
+        candidates = [("MSMF", cv2.CAP_MSMF), ("DSHOW", cv2.CAP_DSHOW)]
+    elif CAMERA_BACKEND in backends:
+        candidates = [(CAMERA_BACKEND, backends[CAMERA_BACKEND])]
+    else:
+        raise ValueError("DMS_CAMERA_BACKEND must be AUTO, MSMF, or DSHOW")
+
+    for backend_name, backend in candidates:
+        print(f"[Demo] Trying camera {CAMERA_INDEX} with {backend_name}...")
+        cap = cv2.VideoCapture(CAMERA_INDEX, backend)
+        if not cap.isOpened():
+            print(f"[Demo] {backend_name}: could not open camera index {CAMERA_INDEX}")
+            cap.release()
+            continue
+
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
+        cap.set(cv2.CAP_PROP_FPS, FPS)
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+
+        # A virtual-camera driver can report isOpened=True while returning
+        # all-zero frames. Validate pixels before starting the DMS.
+        for attempt in range(30):
+            ok, sample = cap.read()
+            if ok and sample is not None and sample.size:
+                mean_intensity = float(np.mean(sample))
+                frame_variation = float(np.std(sample))
+                if not is_black_camera_frame(sample):
+                    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                    reported_fps = cap.get(cv2.CAP_PROP_FPS)
+                    actual_fps = reported_fps if 1 <= reported_fps <= 120 else float(FPS)
+                    print(
+                        f"[Demo] Camera {CAMERA_INDEX} active via {backend_name}: "
+                        f"{width}x{height} @ {actual_fps:.1f} FPS; "
+                        f"frame mean={mean_intensity:.2f}, std={frame_variation:.2f}"
+                    )
+                    return cap, sample, width, height, actual_fps, backend_name
+            if attempt in (9, 19):
+                print(f"[Demo] {backend_name}: waiting for a non-black frame...")
+
+        print(f"[Demo] {backend_name}: opened, but returned only blank/black frames.")
+        cap.release()
+
+    print(
+        f"[Error] No usable video frames from camera {CAMERA_INDEX}. "
+        "Confirm the phone preview is live in Camo Studio and that the Camo "
+        "virtual-camera compatibility component is installed."
+    )
+    return None, None, 0, 0, float(FPS), None
+
 
 def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
     h, w = frame.shape[:2]
@@ -213,27 +269,12 @@ def run_demo():
     rppg_monitor      = RPPGMonitor()
     alert_engine      = AlertEngine()
 
-    cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW)
-    if not cap.isOpened():
-        print(f"[Error] Cannot open camera index {CAMERA_INDEX}.")
-        print("Try another index with: $env:DMS_CAMERA_INDEX = \"0\"")
+    cap, first_frame, fw, fh, recording_fps, backend_name = open_camera_feed()
+    if cap is None:
         return
 
-    # Request the known Camo feed size. The device may negotiate a different
-    # supported size; always use the actual dimensions reported by the driver.
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
-    cap.set(cv2.CAP_PROP_FPS, FPS)
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-
-    fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    fh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    camera_fps = cap.get(cv2.CAP_PROP_FPS)
-    recording_fps = camera_fps if 1 <= camera_fps <= 120 else float(FPS)
-    print(
-        f"[Demo] Camera {CAMERA_INDEX}: {fw}x{fh} @ "
-        f"{recording_fps:.1f} FPS (requested {CAMERA_WIDTH}x{CAMERA_HEIGHT} @ {FPS})"
-    )
+    if fw < 1280 or fh < 720:
+        print("[Warning] Camera delivered less than 720p. Check Camo Studio resolution and lens.")
     if fw < 1280 or fh < 720:
         print("[Warning] Camera delivered less than 720p. Check Camo Studio resolution and lens.")
 
@@ -260,9 +301,16 @@ def run_demo():
     black_frame_count = 0
     first_frame_stats_logged = False
 
+    pending_frame = first_frame
     while True:
-        ret, frame = cap.read()
-        if not ret:
+        if pending_frame is not None:
+            frame = pending_frame
+            pending_frame = None
+            ret = True
+        else:
+            ret, frame = cap.read()
+        if not ret or frame is None:
+            print("[Error] Camera stopped delivering frames.")
             break
 
         # Keep the camera image untouched for display and recording. Applying
