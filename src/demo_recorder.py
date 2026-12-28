@@ -227,7 +227,7 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
                 C_BLUE if bpm > 0 else C_GRAY, 2)
     cv2.putText(frame, f"Breathing : {breath} /min",
                 (mid, h - 94), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
-    cv2.putText(frame, f"Stress    : {stress.upper()}",
+    cv2.putText(frame, f"BPM band  : {stress.upper()} (proxy)",
                 (mid, h - 74), cv2.FONT_HERSHEY_SIMPLEX, 0.42, stress_color, 1)
     cv2.putText(frame, f"Signal    : {quality}",
                 (mid, h - 54), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
