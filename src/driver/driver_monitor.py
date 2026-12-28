@@ -15,7 +15,6 @@ DEFAULT_CONFIG = {
     "perclos_window_frames": 90,
     "perclos_threshold": 0.8,
     "yaw_threshold_degrees": 20.0,
-    "occlusion_frames": 30,
     "attribute_model_path": "models/face_attrib_net.onnx",
     "attribute_inference_interval_frames": 3,
     "attribute_cpu_threads": 2,
@@ -150,13 +149,19 @@ class DriverMonitor:
         )
         self.attribute_model = None
         self.attribute_model_error = None
+        self.attribute_model_status = "available"
         try:
             self.attribute_model = FaceAttributeModel(
                 model_path,
                 cpu_threads=self.config.get("attribute_cpu_threads", 2),
             )
             print(f"[DriverMonitor] Face attribute model loaded: {model_path}")
+        except FileNotFoundError as exc:
+            self.attribute_model_status = "model_missing"
+            self.attribute_model_error = str(exc)
+            print(f"[DriverMonitor] ERROR: {self.attribute_model_error}")
         except Exception as exc:
+            self.attribute_model_status = "model_error"
             self.attribute_model_error = str(exc)
             print(f"[DriverMonitor] ERROR: {self.attribute_model_error}")
 
@@ -175,10 +180,15 @@ class DriverMonitor:
 
     def _predict_eye_visibility(self, frame, landmarks):
         """Classify sunglasses with FaceAttribNet and debounce its probability."""
-        if self.attribute_model is None:
+        if self.attribute_model is None or self.attribute_model_status != "available":
+            unavailable_status = (
+                self.attribute_model_status
+                if self.attribute_model_status in ("model_missing", "model_error")
+                else "model_missing"
+            )
             return {
-                "vision_status": "model_missing",
-                "eye_visibility": "model_missing",
+                "vision_status": unavailable_status,
+                "eye_visibility": unavailable_status,
                 "eyes_reliable": False,
                 "attributes": {},
                 "sunglasses_probability": None,
@@ -204,6 +214,7 @@ class DriverMonitor:
                 prediction = self.attribute_model.predict(frame, landmarks)
             except Exception as exc:
                 self.attribute_model_error = str(exc)
+                self.attribute_model_status = "model_error"
                 return {
                     "vision_status": "model_error",
                     "eye_visibility": "model_error",
