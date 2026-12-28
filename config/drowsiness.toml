@@ -5,27 +5,27 @@ ear_open = 0.28
 sleep_closed_seconds = 3.0
 sleep_max_observation_gap_seconds = 0.75
 
-# Drowsiness: independent bilateral eye-state scoring and time-weighted
-# closed-eye ratio over a 30-second window. Prototype thresholds; validate
-# against labelled camera footage before any safety-critical deployment.
-perclos_window_seconds = 30.0
-perclos_min_coverage_seconds = 25.0
+# Drowsiness: faster rolling eye-closure ratio. This shorter window is a
+# responsive prototype proxy, not a clinically validated PERCLOS standard.
+perclos_window_seconds = 10.0
+perclos_min_coverage_seconds = 6.0
 perclos_max_sample_gap_seconds = 1.0
-perclos_threshold = 0.20
-drowsy_confirm_seconds = 2.0
+perclos_threshold = 0.25
+drowsy_confirm_seconds = 0.5
+drowsy_recovery_seconds = 0.4
 drowsy_eye_closed_probability = 0.45
 drowsy_eye_open_probability = 0.60
 drowsy_ear_closed = 0.25
 drowsy_ear_open = 0.30
 
-# Distraction: detect sustained sideways turns and looking up/down from the
-# calibrated neutral driving pose.
+# Distraction: shorter smoothing and transition confirmation for faster
+# response to sustained yaw and pitch changes.
 yaw_calibration_frames = 45
 head_turn_enter_degrees = 25.0
 head_turn_exit_degrees = 15.0
-head_turn_persist_seconds = 1.0
-head_turn_clear_seconds = 0.5
-head_turn_history_size = 7
+head_turn_persist_seconds = 0.5
+head_turn_clear_seconds = 0.25
+head_turn_history_size = 3
 head_pitch_enter_degrees = 20.0
 head_pitch_exit_degrees = 12.0
 
