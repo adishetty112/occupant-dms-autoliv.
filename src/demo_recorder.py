@@ -83,8 +83,22 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
                 (12, h - 72), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
     cv2.putText(frame, f"PERCLOS : {perclos}",
                 (12, h - 54), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
-    cv2.putText(frame, f"Yaw     : {yaw} deg",
-                (12, h - 36), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_WHITE, 1)
+    # Explicit eye-visibility status from DriverMonitor. This is important
+    # for sunglasses/occlusion: do not display EAR/PERCLOS as valid when eyes
+    # are not reliably visible.
+    vision_status = driver_info.get("vision_status", "unavailable")
+    eyes_reliable = driver_info.get("eyes_reliable", False)
+    if state == "no_face":
+        eye_label, eye_color = "NO FACE", C_GRAY
+    elif eyes_reliable and vision_status == "available":
+        eye_label, eye_color = "VISIBLE", C_GREEN
+    elif vision_status == "occluded" or state == "vision_unavailable":
+        eye_label, eye_color = "OCCLUDED / CHECK GLASSES", C_RED
+    else:
+        eye_label, eye_color = "CHECKING", C_ORANGE
+
+    cv2.putText(frame, f"Eyes    : {eye_label}",
+                (12, h - 36), cv2.FONT_HERSHEY_SIMPLEX, 0.42, eye_color, 1)
 
     # Middle column - vitals
     bpm     = vitals_info.get("bpm") or 0
