@@ -67,215 +67,123 @@ See [the detection capability matrix](docs/detection_classes.md) and
 [the sunglasses validation guide](docs/sunglasses_detection.md) for limitations
 and required evaluation steps.
 
-## 🛠️ Tech Stack
+## Tech Stack
 
-| Layer | Technology |
-|-------|-----------|
-| Vision / Detection | YOLOv8n (Ultralytics) |
-| Face Analysis | MediaPipe Face Mesh (468 landmarks) |
-| Vital Signs | rPPG (custom implementation) |
-| Signal Processing | SciPy + NumPy (Butterworth filter, FFT) |
-| Computer Vision | OpenCV |
-| Backend API | FastAPI + Uvicorn |
-| WebSocket | FastAPI WebSocket |
-| Frontend | React + Vite + Recharts |
-| HTTP Client | Axios |
-| Notifications | Plyer (Windows toast) |
-| Version Control | GitHub (Private repo) |
-| Runtime | Python 3.11 + Node.js |
+| Area | Implemented technology |
+|---|---|
+| Object detection | YOLOv8n pretrained on COCO |
+| Face landmarks | MediaPipe Face Mesh |
+| Eye / eyewear attributes | FaceAttribNet ONNX + ONNX Runtime |
+| Image processing | OpenCV |
+| Numerical processing | NumPy + SciPy |
+| Pulse / breathing prototype | rPPG signal processing |
+| Alerts | Python alert engine + JSON log |
+| Camera demo | OpenCV VideoCapture / VideoWriter |
 
----
+A FastAPI backend and React dashboard are not included in the current branch.
 
-## 📁 Project Structure
+## Project Structure
 
-```
+```text
 occupant-dms-autoliv/
-│
+├── config/
+│   └── drowsiness.toml
+├── docs/
+│   ├── detection_classes.md
+│   ├── pi_validation_and_dataset.md
+│   └── sunglasses_detection.md
+├── models/                         # downloaded model files (gitignored)
 ├── src/
-│   ├── occupant/
-│   │   └── occupant_detector.py     # YOLOv8 occupant detection
+│   ├── alerts/alert_engine.py
+│   ├── communication/safety_sender.py
 │   ├── driver/
-│   │   └── driver_monitor.py        # MediaPipe driver monitoring
-│   ├── vitals/
-│   │   └── rppg.py                  # rPPG vital signs
-│   ├── alerts/
-│   │   └── alert_engine.py          # Multi-level alert system
-│   ├── backend/
-│   │   ├── api.py                   # FastAPI + WebSocket
-│   │   └── main.py                  # FastAPI entry
-│   ├── dashboard/                   # React + Vite frontend
-│   ├── main.py                      # Background service runner
-│   └── demo_recorder.py             # Demo video recorder
-│
-├── data/
-│   ├── raw/                         # Raw datasets (gitignored)
-│   ├── processed/                   # Processed data
-│   └── labels/                      # Annotation files
-│
-├── models/                          # Trained model weights (gitignored)
-├── notebooks/                       # EDA and research notebooks
-├── docs/                            # Documentation and reports
-├── demo/                            # Demo videos and screenshots
-├── logs/                            # Runtime logs (gitignored)
+│   │   ├── driver_monitor.py
+│   │   └── face_attribute.py
+│   ├── occupant/occupant_detector.py
+│   ├── vitals/rppg.py
+│   ├── telemetry/csvlog.py
+│   ├── demo_recorder.py
+│   └── main.py
+├── tests/
+├── tools/
+│   ├── calibrate_ear.py
+│   ├── download_face_attribute_model.py
+│   ├── evaluate_driver_conditions.py
+│   └── evaluate_sunglasses_video.py
+├── yolov8n.pt
 ├── requirements.txt
-├── .gitignore
 └── README.md
 ```
 
----
+## Installation (Windows)
 
-## ⚙️ Installation
+Use Python 3.11 and run commands from the repository root.
 
-### Prerequisites
-- Python 3.11+
-- Node.js 18+
-- Webcam
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/manvithh06/occupant-dms-autoliv.git
-cd occupant-dms-autoliv
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip install onnxruntime
+python tools/download_face_attribute_model.py
 ```
 
-### 2. Create virtual environment
+The FaceAttribNet ONNX weights are downloaded separately and checksum-verified.
+Do not commit the downloaded model file to Git.
 
-```bash
-python -m venv venv
-venv\Scripts\activate        # Windows
-source venv/bin/activate     # Mac/Linux
+## Run the Demo Recorder
+
+Open Camo Studio first and confirm its live preview is visible. The current
+branch defaults to camera index 1 at 1280x720, but the index can be changed
+without editing code.
+
+```powershell
+$env:DMS_CAMERA_INDEX = "1"
+$env:PYTHONPATH = "$PWD\src"
+python -m src.demo_recorder
 ```
 
-### 3. Install Python dependencies
+Press **Q** to stop. The MP4 is saved under `demo/`.
 
-```bash
-pip install -r requirements.txt
+## Run Tests
+
+```powershell
+python -m unittest discover -s tests -v
 ```
 
-### 4. Install frontend dependencies
+## Evaluate a Saved Driver-Monitoring Clip
 
-```bash
-cd src/dashboard
-npm install
-cd ../..
+Start each clip with the subject facing forward for about one second so neutral
+head-pose calibration can complete. Use staged, parked footage only.
+
+```powershell
+python tools/evaluate_driver_conditions.py "path\to\test_video.mp4" --csv logs/driver_condition_eval.csv
+python tools/evaluate_sunglasses_video.py "path\to\test_video.mp4" --csv logs/sunglasses_eval.csv
 ```
 
----
+Review the CSV against manually labelled segments. Do not use adjacent frames
+from the same recording as independent train/test samples.
 
-## 🚀 Running the Project
+## Current Alert Inputs
 
-### Option 1 — Full System (Backend + Dashboard)
+| Alert | Current trigger source |
+|---|---|
+| Sleeping | Consecutive closed-eye predictions / EAR fallback |
+| Drowsy | 30-second rolling binary closed-eye ratio proxy |
+| Distracted | Head yaw relative to neutral startup baseline |
+| Phone detected | YOLOv8 COCO phone object detection |
+| High / low heart rate | Experimental rPPG BPM estimate |
+| Abnormal breathing | Experimental rPPG breathing estimate |
 
-**Terminal 1 — Backend:**
-```bash
-git checkout backend/abhinav
-uvicorn src.backend.api:app --reload --host 0.0.0.0 --port 8000
-```
+Infant-alone, seatbelt-off, and physiological high-stress alerts have no live
+detector in this branch and are not claimed as implemented.
 
-**Terminal 2 — Dashboard:**
-```bash
-git checkout frontend/adish
-cd src/dashboard
-npm run dev
-```
+## Validation Status
 
-Open browser → `http://localhost:5173` → Click **START**
-
-Also open → `http://localhost:8000/start` to start the camera loop.
-
----
-
-### Option 2 — Background Service (Silent, with notifications)
-
-```bash
-git checkout ml/manvith
-cd src
-python main.py
-```
-
----
-
-### Option 3 — Demo Recorder (Camera view + video recording)
-
-```bash
-git checkout ml/manvith
-cd src
-python demo_recorder.py
-```
-
----
-
-### Option 4 — Run Individual Modules
-
-```bash
-# Occupant detection only
-python src/occupant/occupant_detector.py
-
-# Driver monitoring only
-python src/driver/driver_monitor.py
-
-# rPPG vital signs only
-python src/vitals/rppg.py
-
-# Alert engine test
-python src/alerts/alert_engine.py
-```
-
----
-
-## 📊 Live Results
-
-| Module | Metric | Observed Result |
-|--------|--------|----------------|
-| Occupant Detection | Confidence | 87% average on webcam |
-| Driver Monitoring | Sleeping detection | Within 20 frames of eye closure |
-| Driver Monitoring | Distraction | Detected at >20° head yaw |
-| Driver Monitoring | Phone detection | YOLOv8 class 67 working |
-| Vital Signs (rPPG) | Heart rate | 78 BPM measured live |
-| Vital Signs (rPPG) | Breathing rate | 12 /min measured live |
-| Alert Engine | Alert types | 9 alert types firing correctly |
-| Backend API | WebSocket | ~500ms live update interval |
-
----
-
-## 🔔 Alert Types
-
-| Alert | Level | Trigger |
-|-------|-------|---------|
-| Driver Sleeping | CRITICAL | EAR < 0.25 for ≥ 20 frames |
-| Phone Use | CRITICAL | YOLOv8 detects phone |
-| Infant Alone | CRITICAL | Infant detected, no adult |
-| Low Heart Rate | CRITICAL | BPM < 50 |
-| Driver Drowsy | WARNING | PERCLOS > 80% |
-| Driver Distracted | WARNING | Head yaw > 20° |
-| High Heart Rate | WARNING | BPM > 100 |
-| High Stress | WARNING | Stress level = high |
-| Abnormal Breathing | WARNING | < 8 or > 25 breaths/min |
-
----
-
-## 🛣️ Roadmap
-
-- [x] Phase 1 — Research, datasets, project setup
-- [x] Phase 2 — Occupant detection (YOLOv8)
-- [x] Phase 3 — Driver monitoring (MediaPipe + EAR + PERCLOS)
-- [x] Phase 4 — Vital signs (rPPG)
-- [x] Phase 5 — Alert engine
-- [x] Phase 6 — FastAPI backend + WebSocket
-- [x] Phase 7 — React dashboard
-- [x] Phase 8 — Background service + Windows notifications
-- [x] Phase 9 — Demo recorder
-- [ ] Phase 10 — rPPG accuracy validation (UBFC-rPPG dataset)
-- [ ] Phase 11 — Hardware integration (RealSense D435i + Jetson)
-- [ ] Phase 12 — mmWave radar vital signs (TI IWR6843AOP)
-- [ ] Phase 13 — In-vehicle deployment
-
----
-
- Team Autoliv — NMAM Institute of Technology, Mangaluru
-</div>
-
----
+No automotive accuracy claim is made. Each condition must be evaluated on
+separate recordings from multiple people, camera positions, lighting levels and
+eyewear types. The model and thresholds in this branch are starting points for
+research, not production safety limits.
 
 ## Drowsiness calibration and STM32 output
 
