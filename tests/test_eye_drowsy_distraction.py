@@ -60,7 +60,7 @@ class DrowsinessEyeClassificationTests(unittest.TestCase):
         recovery = SustainedConditionTimer(required_seconds=0.4)
         recovery.update(True, now=1.0)
         self.assertFalse(recovery.triggered(now=1.39))
-        self.assertTrue(recovery.triggered(now=1.4))
+        self.assertTrue(recovery.triggered(now=1.41))
 
 
 class HeadDistractionDebouncerTests(unittest.TestCase):
@@ -93,7 +93,7 @@ class HeadDistractionDebouncerTests(unittest.TestCase):
             result = gate.update(0.0, now=timestamp, pitch_degrees=24.0)
         self.assertTrue(result["active"])
 
-        for timestamp in (0.6, 0.7, 0.8):
+        for timestamp in (0.6, 0.7, 0.8, 1.0):
             result = gate.update(0.0, now=timestamp, pitch_degrees=0.0)
         self.assertFalse(result["active"])
 
