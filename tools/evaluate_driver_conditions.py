@@ -24,7 +24,10 @@ from driver.driver_monitor import DriverMonitor  # noqa: E402
 
 FIELDS = [
     "frame", "timestamp_s", "state", "vision_status", "eye_visibility",
-    "eye_state", "eyes_reliable", "ear", "perclos", "yaw", "yaw_raw",
+    "eye_state", "raw_eye_state", "eyes_reliable", "ear", "perclos",
+    "closed_eye_ratio", "eyes_closed_seconds", "sleeping_threshold_seconds",
+    "sleeping_progress", "drowsy_condition_seconds", "drowsy_threshold",
+    "yaw", "yaw_raw",
     "head_pose_calibrated", "left_eye_open_probability",
     "right_eye_open_probability", "sunglasses_probability",
     "eyeglasses_probability", "phone_detected", "alert",
