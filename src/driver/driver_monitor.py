@@ -23,6 +23,8 @@ DEFAULT_CONFIG = {
     "sunglasses_enter_predictions": 2,
     "sunglasses_exit_predictions": 2,
     "sunglasses_history_size": 3,
+    "eye_closed_probability": 0.20,
+    "eye_open_probability": 0.65,
 }
 
 
@@ -274,11 +276,24 @@ class DriverMonitor:
         else:
             vision_status = "checking"
 
+        attributes = self.attribute_last or {}
+        left_open = attributes.get("left_eye_open")
+        right_open = attributes.get("right_eye_open")
+        eye_state = "uncertain"
+        if left_open is not None and right_open is not None:
+            closed_limit = float(self.config.get("eye_closed_probability", 0.20))
+            open_limit = float(self.config.get("eye_open_probability", 0.65))
+            if left_open <= closed_limit and right_open <= closed_limit:
+                eye_state = "closed"
+            elif left_open >= open_limit and right_open >= open_limit:
+                eye_state = "open"
+
         return {
             "vision_status": vision_status,
             "eye_visibility": status,
             "eyes_reliable": vision_status == "available",
-            "attributes": self.attribute_last or {},
+            "eye_state": eye_state,
+            "attributes": attributes,
             "sunglasses_probability": (
                 self.visibility_last["probability"]
                 if self.visibility_last is not None else None
@@ -337,6 +352,7 @@ class DriverMonitor:
             "eyeglasses_probability": attributes.get("eyeglasses"),
             "left_eye_open_probability": attributes.get("left_eye_open"),
             "right_eye_open_probability": attributes.get("right_eye_open"),
+            "eye_state": visibility.get("eye_state", "uncertain"),
         })
 
         if visibility["vision_status"] != "available":
@@ -370,26 +386,40 @@ class DriverMonitor:
 
         self.unreliable_eye_frames = 0
 
-        # --- EAR ---
-        left_ear  = calculate_ear(landmarks, LEFT_EYE,  w, h)
+        # --- EAR plus learned eye-open probabilities ---
+        left_ear = calculate_ear(landmarks, LEFT_EYE, w, h)
         right_ear = calculate_ear(landmarks, RIGHT_EYE, w, h)
         if left_ear is None or right_ear is None:
             state_info.update({"state": "face_detected", "vision_status": "checking"})
             return (self._draw(frame, state_info) if draw else frame), state_info
-        ear       = (left_ear + right_ear) / 2.0
+        ear = (left_ear + right_ear) / 2.0
 
-        # --- PERCLOS ---
-        eye_closed = 1 if ear < self.config["ear_closed"] else 0
+        model_eye_state = visibility.get("eye_state", "uncertain")
+        if model_eye_state == "closed":
+            eye_closed = 1
+        elif model_eye_state == "open":
+            eye_closed = 0
+        else:
+            # Fall back to calibrated EAR only when the attribute model is
+            # uncertain. Never use EAR when sunglasses/vision are unavailable.
+            eye_closed = 1 if ear < self.config["ear_closed"] else 0
+
+        # PERCLOS window is maintained over real camera frames. The learned
+        # open/closed prediction is preferred; EAR is only the uncertain fallback.
         self.perclos_buffer.append(eye_closed)
         if len(self.perclos_buffer) > self.config["perclos_window_frames"]:
             self.perclos_buffer.pop(0)
         perclos = sum(self.perclos_buffer) / len(self.perclos_buffer)
 
         # --- Head Pose ---
-        pitch, yaw, roll = get_head_pose(landmarks, w, h)
+        pose = get_head_pose(landmarks, w, h)
+        if pose[0] is None:
+            pitch = yaw = roll = None
+        else:
+            pitch, yaw, roll = pose
 
-        # --- EAR consecutive frames ---
-        if ear < self.config["ear_closed"]:
+        # --- Consecutive eye-closure duration ---
+        if eye_closed:
             self.ear_counter += 1
         else:
             self.ear_counter = 0
@@ -403,7 +433,7 @@ class DriverMonitor:
         elif perclos >= self.config["perclos_threshold"]:
             self.driver_state = "drowsy"
             alert_msg = "WARNING: Driver Drowsy!"
-        elif abs(yaw) > self.config["yaw_threshold_degrees"]:
+        elif yaw is not None and abs(yaw) > self.config["yaw_threshold_degrees"]:
             self.driver_state = "distracted"
             alert_msg = "WARNING: Driver Distracted!"
         else:
@@ -419,6 +449,7 @@ class DriverMonitor:
             "vision_status": "available",
             "eyes_reliable": True,
             "eye_visibility": "visible",
+            "eye_state": model_eye_state,
             "sunglasses_probability": visibility.get("sunglasses_probability"),
             "eyeglasses_probability": attributes.get("eyeglasses"),
             "left_eye_open_probability": attributes.get("left_eye_open"),
