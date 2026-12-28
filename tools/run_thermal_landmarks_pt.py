@@ -148,21 +148,31 @@ def main() -> int:
                 print("Camera frame read failed.")
                 break
 
-            # Do not mistake a palette/RGB UVC preview for raw thermal mono data.
-            if frame.ndim == 3:
-                preview = frame.copy()
-                cv2.putText(preview, "PREVIEW ONLY - COLOR UVC FRAME",
-                            (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 0, 255), 2)
-                cv2.putText(preview, "Select raw monochrome thermal output / vendor SDK",
-                            (10, 56), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
-                cv2.imshow("Thermal Landmark Model", preview)
-                if not color_message_printed:
-                    print(
-                        "Camera supplied a color image. This is display-only; "
-                        "the model was not run on converted pseudo-color pixels."
-                    )
-                    color_message_printed = True
-            elif frame.ndim == 2:
+            # Accept grayscale replicated into three identical UVC channels.
+            # Do not turn a false-color palette/RGB feed into fake thermal data.
+            if frame.ndim == 3 and frame.shape[2] == 3:
+                if np.array_equal(frame[:, :, 0], frame[:, :, 1]) and np.array_equal(
+                    frame[:, :, 1], frame[:, :, 2]
+                ):
+                    frame = frame[:, :, 0]
+                else:
+                    preview = frame.copy()
+                    cv2.putText(preview, "PREVIEW ONLY - COLOR UVC FRAME",
+                                (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 0, 255), 2)
+                    cv2.putText(preview, "Select raw monochrome thermal output / vendor SDK",
+                                (10, 56), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+                    cv2.imshow("Thermal Landmark Model", preview)
+                    if not color_message_printed:
+                        print(
+                            "Camera supplied a non-grayscale color image. This is display-only; "
+                            "the model was not run on converted pseudo-color pixels."
+                        )
+                        color_message_printed = True
+                    if cv2.waitKey(1) & 0xFF == ord("q"):
+                        break
+                    continue
+
+            if frame.ndim == 2:
                 tensor = preprocess(
                     frame,
                     value_min=args.input_min,
