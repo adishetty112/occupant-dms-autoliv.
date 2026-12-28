@@ -72,66 +72,19 @@ def calculate_ear(landmarks, eye_indices, image_w, image_h):
     return (A + B) / (2.0 * C) if C > 1e-6 else None
 
 
-def eye_measurement_is_reliable(frame, landmarks, config):
-    """Conservatively assess whether both eye regions contain visible detail.
-
-    Face Mesh may hallucinate plausible landmarks behind sunglasses.  Therefore
-    landmark geometry alone is never treated as proof of eye visibility.  This
-    checks local texture, edge detail, and eye-to-cheek brightness contrast.
-    It is a visibility gate, NOT a trained sunglasses classifier; ambiguous
-    frames fail closed so EAR/PERCLOS are not calculated from guessed landmarks.
-    """
-    h, w = frame.shape[:2]
-    face_width = abs(landmarks[RIGHT_EAR_PT].x - landmarks[LEFT_EAR_PT].x)
-    if not np.isfinite(face_width) or face_width <= 0:
+def face_geometry_is_valid(landmarks, image_w, image_h):
+    """Reject malformed/degenerate face landmarks before attribute inference."""
+    if landmarks is None or len(landmarks) < 100:
         return False
-
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    widths, texture, edge_detail, contrast = [], [], [], []
-    for eye in (LEFT_EYE, RIGHT_EYE):
-        points = np.array([(landmarks[i].x * w, landmarks[i].y * h) for i in eye], dtype=np.float32)
-        if (not np.isfinite(points).all() or (points < 0).any()
-                or (points[:, 0] >= w).any() or (points[:, 1] >= h).any()):
-            return False
-
-        widths.append(float(np.linalg.norm(points[0] - points[3]) / max(face_width * w, 1.0)))
-        x1, y1 = np.floor(points.min(axis=0) - 3).astype(int)
-        x2, y2 = np.ceil(points.max(axis=0) + 4).astype(int)
-        x1, y1, x2, y2 = max(x1, 0), max(y1, 0), min(x2, w), min(y2, h)
-        roi = gray[y1:y2, x1:x2]
-        if roi.size < 16 or min(roi.shape) < 3:
-            return False
-
-        texture.append(float(roi.std()))
-        edge_detail.append(float(cv2.Laplacian(roi, cv2.CV_64F).var()))
-
-        # Compare each eye patch with nearby upper-cheek skin. Dark lenses often
-        # suppress eye-region brightness; relative contrast is safer than an
-        # absolute brightness threshold across different skin tones/lighting.
-        cx = int(points[:, 0].mean())
-        cy = int(points[:, 1].mean())
-        cheek_y1 = min(h - 1, max(0, y2 + max(2, int(0.025 * h))))
-        cheek_y2 = min(h, cheek_y1 + max(4, int(0.035 * h)))
-        cheek_x1 = max(0, cx - max(3, int(0.025 * w)))
-        cheek_x2 = min(w, cx + max(3, int(0.025 * w)))
-        cheek = gray[cheek_y1:cheek_y2, cheek_x1:cheek_x2]
-        if cheek.size:
-            contrast.append(float(np.median(cheek) - np.median(roi)))
-        else:
-            contrast.append(0.0)
-
-    geometry_ok = min(widths) >= config["min_eye_width_fraction"]
-    detail_ok = (
-        min(texture) >= config["min_eye_roi_stddev"]
-        and min(edge_detail) >= config.get("min_eye_edge_variance", 2.0)
+    points = np.asarray(
+        [(float(point.x) * image_w, float(point.y) * image_h) for point in landmarks],
+        dtype=np.float32,
     )
-    # A dark, low-detail patch on BOTH sides is a strong occlusion clue.  Do not
-    # reject solely for darkness: lighting and natural skin variation differ.
-    dark_lens_hint = (
-        min(contrast) >= config.get("min_eye_cheek_contrast", 18.0)
-        and min(texture) < config.get("dark_lens_max_texture", 22.0)
-    )
-    return geometry_ok and detail_ok and not dark_lens_hint
+    if not np.isfinite(points).all():
+        return False
+    x_min, y_min = points.min(axis=0)
+    x_max, y_max = points.max(axis=0)
+    return (x_max - x_min) >= 40 and (y_max - y_min) >= 40
 
 
 # --- Head Pose Estimation ---
@@ -183,11 +136,40 @@ class DriverMonitor:
             min_tracking_confidence=0.5,
             static_image_mode=False
         )
-        self.ear_counter     = 0
-        self.yolo = YOLO("yolov8n.pt")
-        self.perclos_buffer  = []
-        self.driver_state    = "alert"
+        self.ear_counter = 0
+        self.perclos_buffer = []
+        self.driver_state = "alert"
         self.unreliable_eye_frames = 0
+
+        self.project_root = Path(__file__).resolve().parents[2]
+        yolo_path = self.project_root / "yolov8n.pt"
+        self.yolo = YOLO(str(yolo_path))
+
+        model_path = self.project_root / self.config.get(
+            "attribute_model_path", "models/face_attrib_net.onnx"
+        )
+        self.attribute_model = None
+        self.attribute_model_error = None
+        try:
+            self.attribute_model = FaceAttributeModel(
+                model_path,
+                cpu_threads=self.config.get("attribute_cpu_threads", 2),
+            )
+            print(f"[DriverMonitor] Face attribute model loaded: {model_path}")
+        except Exception as exc:
+            self.attribute_model_error = str(exc)
+            print(f"[DriverMonitor] ERROR: {self.attribute_model_error}")
+
+        self.sunglasses_gate = TemporalSunglassesGate(
+            enter_threshold=self.config.get("sunglasses_enter_threshold", 0.65),
+            exit_threshold=self.config.get("sunglasses_exit_threshold", 0.30),
+            enter_predictions=self.config.get("sunglasses_enter_predictions", 2),
+            exit_predictions=self.config.get("sunglasses_exit_predictions", 2),
+            history_size=self.config.get("sunglasses_history_size", 3),
+        )
+        self.attribute_frame_count = 0
+        self.attribute_last = None
+        self.visibility_last = None
 
         print("[DriverMonitor] Initialized with MediaPipe Face Mesh")
 
