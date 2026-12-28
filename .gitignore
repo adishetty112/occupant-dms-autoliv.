@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 venv/
 .env
+.env.*
 data/raw/
 *.mp4
 *.avi
@@ -11,6 +12,7 @@ models/*.onnx
 .ipynb_checkpoints/
 .DS_Store
 Thumbs.db
+
 # Frontend dependencies
 node_modules/
 
@@ -18,20 +20,8 @@ node_modules/
 /logs/*
 !/logs/.gitkeep
 
-# Demo recordings and generated logs
-/demo/*.mp4
+# Demo generated logs
 /demo/alert_log.json
 
-# Environment variants
-.env.*
-
-# Duplicate model copy (keep root yolov8n.pt)
-/src/yolov8n.pt
-
-node_modules/
-logs/*
-!/logs/.gitkeep
-/demo/*.mp4
-/demo/alert_log.json
-.env.*
+# Duplicate model copy
 /src/yolov8n.pt
