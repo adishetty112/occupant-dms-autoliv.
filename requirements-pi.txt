@@ -1,0 +1,3 @@
+# Optional hardware transport dependency. Install on the Raspberry Pi when
+# [output].enabled is true in config/drowsiness.toml.
+pyserial>=3.5,<4
