@@ -91,6 +91,40 @@ def calculate_ear(landmarks, eye_indices, image_w, image_h):
     return (A + B) / (2.0 * C) if C > 1e-6 else None
 
 
+def classify_drowsiness_eye_state(
+    left_open_probability,
+    right_open_probability,
+    left_ear,
+    right_ear,
+    closed_probability=0.45,
+    open_probability=0.60,
+    ear_closed=0.25,
+    ear_open=0.30,
+):
+    """Classify eye closure for drowsiness independently of the sleep timer.
+
+    The more permissive drowsiness thresholds address intermediate model
+    probabilities without changing the stricter sleeping classifier.
+    """
+    probabilities = (left_open_probability, right_open_probability)
+    if all(value is not None and np.isfinite(value) for value in probabilities):
+        left_score, right_score = map(float, probabilities)
+        if left_score <= closed_probability and right_score <= closed_probability:
+            return "closed"
+        # A confidently open eye rejects bilateral closure.
+        if max(left_score, right_score) >= open_probability:
+            return "open"
+
+    ears = (left_ear, right_ear)
+    if all(value is not None and np.isfinite(value) for value in ears):
+        left_value, right_value = map(float, ears)
+        if left_value <= ear_closed and right_value <= ear_closed:
+            return "closed"
+        if left_value >= ear_open and right_value >= ear_open:
+            return "open"
+    return "uncertain"
+
+
 def face_geometry_is_valid(landmarks, image_w, image_h):
     """Reject malformed/degenerate face landmarks before attribute inference."""
     if landmarks is None or len(landmarks) < 100:
@@ -190,6 +224,13 @@ class DriverMonitor:
             open_confirm_frames=1,
             uncertain_hold_seconds=0.10,
         )
+        # Separate, more tolerant eye-state path for PERCLOS. It must not alter
+        # the stricter eye-state path or the 3-second sleeping timer.
+        self.drowsy_eye_state_filter = EyeStateDebouncer(
+            closed_confirm_frames=1,
+            open_confirm_frames=1,
+            uncertain_hold_seconds=0.15,
+        )
         self.eye_closure_timer = SustainedEyeClosureTimer(
             required_seconds=self.config.get("sleep_closed_seconds", 3.0),
             maximum_observation_gap_seconds=self.config.get(
@@ -212,6 +253,8 @@ class DriverMonitor:
             persist_seconds=self.config.get("head_turn_persist_seconds", 1.5),
             clear_seconds=self.config.get("head_turn_clear_seconds", 0.6),
             history_size=self.config.get("head_turn_history_size", 7),
+            pitch_enter_degrees=self.config.get("head_pitch_enter_degrees", 20.0),
+            pitch_exit_degrees=self.config.get("head_pitch_exit_degrees", 12.0),
         )
 
         self.project_root = Path(__file__).resolve().parents[2]
@@ -252,45 +295,71 @@ class DriverMonitor:
         self.no_face_frames = 0
         self.yaw_baseline_samples = []
         self.yaw_baseline_degrees = None
+        self.pitch_baseline_samples = []
+        self.pitch_baseline_degrees = None
 
         print("[DriverMonitor] Initialized with MediaPipe Face Mesh")
 
     def _update_head_pose(self, landmarks, image_w, image_h):
-        """Calibrate neutral yaw, smooth it and require a sustained head turn."""
+        """Calibrate neutral pose, then detect sustained yaw or pitch deviation."""
         pose = get_head_pose(landmarks, image_w, image_h)
         if pose[0] is None:
             filtered = self.head_turn_filter.update(None)
             return {
                 "pitch": None,
+                "pitch_raw": None,
                 "yaw_raw": None,
                 "yaw": filtered["yaw"],
-                "head_pose_calibrated": self.yaw_baseline_degrees is not None,
+                "head_pose_calibrated": (
+                    self.yaw_baseline_degrees is not None
+                    and self.pitch_baseline_degrees is not None
+                ),
                 "head_turn_active": filtered["active"],
                 "head_turn_candidate_seconds": filtered["candidate_seconds"],
             }
 
-        pitch, raw_yaw, roll = pose
-        if self.yaw_baseline_degrees is None:
+        raw_pitch, raw_yaw, _roll = pose
+        calibrated = (
+            self.yaw_baseline_degrees is not None
+            and self.pitch_baseline_degrees is not None
+        )
+        if not calibrated:
             self.yaw_baseline_samples.append(float(raw_yaw))
+            self.pitch_baseline_samples.append(float(raw_pitch))
             required = max(10, int(self.config.get("yaw_calibration_frames", 45)))
-            if len(self.yaw_baseline_samples) >= required:
+            if (
+                len(self.yaw_baseline_samples) >= required
+                and len(self.pitch_baseline_samples) >= required
+            ):
                 self.yaw_baseline_degrees = float(
                     np.median(self.yaw_baseline_samples[-required:])
                 )
+                self.pitch_baseline_degrees = float(
+                    np.median(self.pitch_baseline_samples[-required:])
+                )
                 self.head_turn_filter.reset()
             return {
-                "pitch": float(pitch),
+                "pitch": 0.0,
+                "pitch_raw": float(raw_pitch),
                 "yaw_raw": float(raw_yaw),
                 "yaw": 0.0,
-                "head_pose_calibrated": self.yaw_baseline_degrees is not None,
+                "head_pose_calibrated": (
+                    self.yaw_baseline_degrees is not None
+                    and self.pitch_baseline_degrees is not None
+                ),
                 "head_turn_active": False,
                 "head_turn_candidate_seconds": 0.0,
             }
 
         relative_yaw = float(raw_yaw - self.yaw_baseline_degrees)
-        filtered = self.head_turn_filter.update(relative_yaw)
+        relative_pitch = float(raw_pitch - self.pitch_baseline_degrees)
+        filtered = self.head_turn_filter.update(
+            relative_yaw,
+            pitch_degrees=relative_pitch,
+        )
         return {
-            "pitch": float(pitch),
+            "pitch": filtered["pitch"],
+            "pitch_raw": float(raw_pitch),
             "yaw_raw": float(raw_yaw),
             "yaw": filtered["yaw"],
             "head_pose_calibrated": True,
@@ -440,6 +509,7 @@ class DriverMonitor:
             self.no_face_frames += 1
             self.ear_counter = 0
             self.eye_state_filter.reset()
+            self.drowsy_eye_state_filter.reset()
             self.eye_closure_timer.reset()
             self.closed_eye_ratio.reset()
             self.drowsy_timer.reset()
@@ -454,6 +524,8 @@ class DriverMonitor:
                 self.sunglasses_gate.reset()
                 self.yaw_baseline_samples.clear()
                 self.yaw_baseline_degrees = None
+                self.pitch_baseline_samples.clear()
+                self.pitch_baseline_degrees = None
                 self.head_turn_filter.reset()
             return (self._draw(frame, state_info) if draw else frame), state_info
 
@@ -483,6 +555,7 @@ class DriverMonitor:
             "right_eye_open_probability": attributes.get("right_eye_open"),
             "eye_state": visibility.get("eye_state", "uncertain"),
             "pitch": head_info["pitch"],
+            "pitch_raw": head_info["pitch_raw"],
             "yaw": head_info["yaw"],
             "yaw_raw": head_info["yaw_raw"],
             "head_pose_calibrated": head_info["head_pose_calibrated"],
@@ -493,6 +566,7 @@ class DriverMonitor:
         if visibility["vision_status"] != "available":
             self.ear_counter = 0
             self.eye_state_filter.reset()
+            self.drowsy_eye_state_filter.reset()
             self.eye_closure_timer.reset()
             self.closed_eye_ratio.reset()
             self.drowsy_timer.reset()
@@ -564,8 +638,30 @@ class DriverMonitor:
         now = time.monotonic()
         stable_eye_state = self.eye_state_filter.update(raw_eye_state, now=now)
 
-        # Time-weighted rolling closure ratio; uncertain frames are excluded.
-        self.closed_eye_ratio.update(stable_eye_state, now=now)
+        # Drowsiness uses a separate, more permissive classifier and filter.
+        # The sleeping timer below continues to use stable_eye_state unchanged.
+        drowsy_raw_eye_state = classify_drowsiness_eye_state(
+            attributes.get("left_eye_open"),
+            attributes.get("right_eye_open"),
+            left_ear,
+            right_ear,
+            closed_probability=float(
+                self.config.get("drowsy_eye_closed_probability", 0.45)
+            ),
+            open_probability=float(
+                self.config.get("drowsy_eye_open_probability", 0.60)
+            ),
+            ear_closed=float(self.config.get("drowsy_ear_closed", 0.25)),
+            ear_open=float(self.config.get("drowsy_ear_open", 0.30)),
+        )
+        stable_drowsy_eye_state = self.drowsy_eye_state_filter.update(
+            drowsy_raw_eye_state,
+            now=now,
+        )
+
+        # Time-weighted rolling closure ratio; uncertain drowsiness samples
+        # are excluded rather than silently counted as open.
+        self.closed_eye_ratio.update(stable_drowsy_eye_state, now=now)
         perclos = self.closed_eye_ratio.value(now=now)
 
         # --- Time-based sleeping and drowsiness conditions ---
@@ -632,6 +728,8 @@ class DriverMonitor:
             "eye_visibility": "visible",
             "eye_state": stable_eye_state,
             "raw_eye_state": raw_eye_state,
+            "drowsy_eye_state": stable_drowsy_eye_state,
+            "drowsy_raw_eye_state": drowsy_raw_eye_state,
             "sunglasses_probability": visibility.get("sunglasses_probability"),
             "eyeglasses_probability": attributes.get("eyeglasses"),
             "left_eye_open_probability": attributes.get("left_eye_open"),
