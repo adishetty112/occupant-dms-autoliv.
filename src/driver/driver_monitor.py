@@ -6,6 +6,8 @@ from scipy.spatial import distance
 from pathlib import Path
 import tomllib
 
+from .face_attribute import FaceAttributeModel, TemporalSunglassesGate
+
 # --- Constants ---
 DEFAULT_CONFIG = {
     "ear_closed": 0.22,
@@ -14,8 +16,14 @@ DEFAULT_CONFIG = {
     "perclos_threshold": 0.8,
     "yaw_threshold_degrees": 20.0,
     "occlusion_frames": 30,
-    "min_eye_width_fraction": 0.035,
-    "min_eye_roi_stddev": 4.5,
+    "attribute_model_path": "models/face_attrib_net.onnx",
+    "attribute_inference_interval_frames": 3,
+    "attribute_cpu_threads": 2,
+    "sunglasses_enter_threshold": 0.65,
+    "sunglasses_exit_threshold": 0.30,
+    "sunglasses_enter_predictions": 2,
+    "sunglasses_exit_predictions": 2,
+    "sunglasses_history_size": 3,
 }
 
 
