@@ -1,0 +1,37 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from alerts.alert_engine import AlertEngine
+
+
+class AlertEngineConditionTests(unittest.TestCase):
+    def test_driver_drowsiness_states_create_alerts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = AlertEngine(Path(tmp) / "alerts.json")
+            for state in ("drowsy", "sleeping", "distracted"):
+                result = engine.process_driver_state({"state": state})
+                self.assertEqual(len(result), 1)
+                self.assertEqual(result[0]["type"], state)
+
+    def test_bpm_proxy_does_not_claim_physiological_stress(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = AlertEngine(Path(tmp) / "alerts.json")
+            result = engine.process_vitals({
+                "bpm": 115,
+                "breathing_rate": 16,
+                "stress": "high",
+                "signal_quality": "good",
+            })
+            self.assertEqual([item["type"] for item in result], ["high_hr"])
+            self.assertNotIn("high_stress", [item["type"] for item in result])
+
+
+if __name__ == "__main__":
+    unittest.main()
