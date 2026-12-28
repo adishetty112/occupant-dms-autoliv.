@@ -20,6 +20,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from thermal.driver_monitor import ThermalDriverMonitor, load_thermal_config
+from thermal.frame import ThermalPreviewFrame
 from thermal.opencv_source import OpenCVThermalSource
 
 
@@ -63,8 +64,43 @@ def main() -> int:
         while True:
             thermal_frame = source.read()
             if thermal_frame is None:
-                print("[ThermalDemo] No frame received from thermal camera.")
+                print("[ThermalDemo] No frame received from camera.")
                 break
+
+            if isinstance(thermal_frame, ThermalPreviewFrame):
+                # A color UVC feed may be a palette preview or a normal RGB
+                # camera. It is display-only until the correct raw data path
+                # or vendor SDK has been identified.
+                color_preview = thermal_frame.pixels.copy()
+                cv2.putText(
+                    color_preview,
+                    "PREVIEW ONLY - THERMAL INPUT NOT VERIFIED",
+                    (10, 28),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.62,
+                    (0, 0, 255),
+                    2,
+                )
+                cv2.putText(
+                    color_preview,
+                    "3-channel UVC image; raw mono/radiometric data required for inference",
+                    (10, 56),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.42,
+                    (255, 255, 255),
+                    1,
+                )
+                cv2.imshow("Thermal Driver Monitoring", color_preview)
+                if last_state != "preview_only":
+                    print(
+                        "[ThermalDemo] Camera returns a 3/4-channel color image. "
+                        "Showing preview only; no thermal inference is being run. "
+                        "The feed may be colorized thermal or an RGB camera."
+                    )
+                    last_state = "preview_only"
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    break
+                continue
 
             _pixels, info = monitor.analyze(thermal_frame)
             preview = to_display_image(thermal_frame.pixels)
