@@ -5,6 +5,7 @@ import numpy as np
 from scipy.spatial import distance
 from pathlib import Path
 import tomllib
+import time
 
 from .face_attribute import FaceAttributeModel, TemporalSunglassesGate
 
@@ -12,8 +13,8 @@ from .face_attribute import FaceAttributeModel, TemporalSunglassesGate
 DEFAULT_CONFIG = {
     "ear_closed": 0.22,
     "ear_consecutive_frames": 20,
-    "perclos_window_frames": 90,
-    "perclos_threshold": 0.8,
+    "perclos_window_seconds": 60.0,
+    "perclos_threshold": 0.30,
     "yaw_threshold_degrees": 20.0,
     "attribute_model_path": "models/face_attrib_net.onnx",
     "attribute_inference_interval_frames": 3,
@@ -435,12 +436,23 @@ class DriverMonitor:
             # uncertain. Never use EAR when sunglasses/vision are unavailable.
             eye_closed = 1 if ear < self.config["ear_closed"] else 0
 
-        # PERCLOS window is maintained over real camera frames. The learned
-        # open/closed prediction is preferred; EAR is only the uncertain fallback.
-        self.perclos_buffer.append(eye_closed)
-        if len(self.perclos_buffer) > self.config["perclos_window_frames"]:
+        # Maintain a time-based rolling closed-eye ratio. The older code used
+        # only 90 frames (~3 seconds at 30 FPS) and an 0.80 threshold, which made
+        # the drowsy state practically indistinguishable from prolonged closure.
+        # Literature commonly computes PERCLOS over 30-60 second windows; this
+        # binary model output remains a proxy, not calibrated 80%-pupil coverage.
+        now = time.monotonic()
+        self.perclos_buffer.append((now, eye_closed))
+        window_seconds = max(
+            1.0, float(self.config.get("perclos_window_seconds", 60.0))
+        )
+        cutoff = now - window_seconds
+        while self.perclos_buffer and self.perclos_buffer[0][0] < cutoff:
             self.perclos_buffer.pop(0)
-        perclos = sum(self.perclos_buffer) / len(self.perclos_buffer)
+        perclos = (
+            sum(value for _, value in self.perclos_buffer) / len(self.perclos_buffer)
+            if self.perclos_buffer else 0.0
+        )
 
         # --- Head Pose ---
         pose = get_head_pose(landmarks, w, h)
