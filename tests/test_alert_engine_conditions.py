@@ -20,6 +20,16 @@ class AlertEngineConditionTests(unittest.TestCase):
                 self.assertEqual(len(result), 1)
                 self.assertEqual(result[0]["type"], state)
 
+    def test_sleeping_critical_alert_is_first_in_active_alerts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = AlertEngine(Path(tmp) / "alerts.json")
+            engine.process_driver_state({"state": "drowsy"})
+            engine.process_driver_state({"state": "sleeping"})
+            active = engine.get_active_alerts()
+            self.assertGreaterEqual(len(active), 2)
+            self.assertEqual(active[0]["type"], "sleeping")
+            self.assertEqual(active[0]["level"], "CRITICAL")
+
     def test_bpm_proxy_does_not_claim_physiological_stress(self):
         with tempfile.TemporaryDirectory() as tmp:
             engine = AlertEngine(Path(tmp) / "alerts.json")
