@@ -25,7 +25,7 @@ def main() -> int:
     if mode == "rgb":
         if str(SRC) not in sys.path:
             sys.path.insert(0, str(SRC))
-        from src.demo_recorder import run_demo
+        from demo_recorder import run_demo
 
         run_demo()
         return 0
