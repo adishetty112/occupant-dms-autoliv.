@@ -139,10 +139,12 @@ class RPPGMonitor:
         else:
             return "high"
 
-    def analyze(self, frame):
+    def analyze(self, frame, draw_overlay=True):
         """
-        Main analysis function.
-        Returns frame with overlay and vitals dict.
+        Analyze a frame and return (frame, vitals).
+
+        Set draw_overlay=False when a parent application owns the HUD. This
+        prevents duplicate text/graphics from being drawn over the same frame.
         """
         h, w = frame.shape[:2]
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -156,7 +158,8 @@ class RPPGMonitor:
         }
 
         if not result.multi_face_landmarks:
-            frame = self._draw(frame, vitals, roi_box=None)
+            if draw_overlay:
+                frame = self._draw(frame, vitals, roi_box=None)
             return frame, vitals
 
         landmarks = result.multi_face_landmarks[0].landmark
@@ -165,7 +168,8 @@ class RPPGMonitor:
         roi, roi_box = self._get_forehead_roi(frame, landmarks)
 
         if roi.size == 0:
-            frame = self._draw(frame, vitals, roi_box=None)
+            if draw_overlay:
+                frame = self._draw(frame, vitals, roi_box=None)
             return frame, vitals
 
         # Extract mean green channel from ROI
@@ -186,7 +190,8 @@ class RPPGMonitor:
             "signal_quality": "good" if len(self.green_buffer) >= WINDOW_SIZE // 2 else "collecting"
         }
 
-        frame = self._draw(frame, vitals, roi_box)
+        if draw_overlay:
+            frame = self._draw(frame, vitals, roi_box)
         return frame, vitals
 
     def _draw(self, frame, vitals, roi_box):
