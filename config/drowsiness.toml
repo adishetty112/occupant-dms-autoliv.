@@ -13,6 +13,10 @@ yaw_threshold_degrees = 20.0
 occlusion_frames = 30
 min_eye_width_fraction = 0.035
 min_eye_roi_stddev = 4.5
+# Additional conservative eye-visibility checks; tune only with labelled recordings.
+min_eye_edge_variance = 2.0
+min_eye_cheek_contrast = 18.0
+dark_lens_max_texture = 22.0
 
 [output]
 # NDJSON (one JSON object plus newline) is sent at 10 Hz for STM32 integration.
