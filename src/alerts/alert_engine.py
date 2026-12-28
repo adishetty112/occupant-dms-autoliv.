@@ -195,17 +195,34 @@ class AlertEngine:
         return self.alert_history
 
     def get_active_alerts(self):
-        """Return alerts from last 10 seconds."""
-        now     = time.time()
-        active  = []
+        """Return recent alerts, prioritizing critical sleeping warnings."""
+        now = time.time()
+        active = []
         for alert_type, timestamp in self.last_alerts.items():
             if now - timestamp < 10:
                 rule = ALERT_RULES.get(alert_type, {})
+                level = rule.get("level", AlertLevel.INFO)
                 active.append({
-                    "type":    alert_type,
+                    "type": alert_type,
                     "message": rule.get("message", ""),
-                    "level":   rule.get("level", AlertLevel.INFO).name
+                    "level": level.name,
+                    "_priority": level.value,
+                    "_timestamp": timestamp,
                 })
+
+        # The demo HUD displays the first alert only. Always show a sleeping
+        # CRITICAL warning ahead of older drowsy or unrelated warnings.
+        active.sort(
+            key=lambda item: (
+                1 if item["type"] == "sleeping" else 0,
+                item["_priority"],
+                item["_timestamp"],
+            ),
+            reverse=True,
+        )
+        for item in active:
+            item.pop("_priority", None)
+            item.pop("_timestamp", None)
         return active
 
 
