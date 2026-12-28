@@ -20,11 +20,12 @@ from .temporal_conditions import (
 DEFAULT_CONFIG = {
     "ear_closed": 0.22,
     "sleep_closed_seconds": 3.0,
-    "sleep_gap_tolerance_seconds": 0.12,
+    "sleep_max_observation_gap_seconds": 0.75,
     "perclos_window_seconds": 30.0,
     "perclos_min_coverage_seconds": 25.0,
     "perclos_threshold": 0.20,
     "drowsy_confirm_seconds": 2.0,
+    "perclos_max_sample_gap_seconds": 1.0,
     "ear_open": 0.28,
     "yaw_calibration_frames": 45,
     "head_turn_enter_degrees": 32.0,
@@ -189,10 +190,16 @@ class DriverMonitor:
         )
         self.eye_closure_timer = SustainedEyeClosureTimer(
             required_seconds=self.config.get("sleep_closed_seconds", 3.0),
+            maximum_observation_gap_seconds=self.config.get(
+                "sleep_max_observation_gap_seconds", 0.75
+            ),
         )
         self.closed_eye_ratio = RollingClosedEyeRatio(
             window_seconds=self.config.get("perclos_window_seconds", 30.0),
             minimum_coverage_seconds=self.config.get("perclos_min_coverage_seconds", 25.0),
+            maximum_sample_gap_seconds=self.config.get(
+                "perclos_max_sample_gap_seconds", 1.0
+            ),
         )
         self.drowsy_timer = SustainedConditionTimer(
             required_seconds=self.config.get("drowsy_confirm_seconds", 2.0),
@@ -383,7 +390,9 @@ class DriverMonitor:
             open_limit = float(self.config.get("eye_open_probability", 0.65))
             if left_open <= closed_limit and right_open <= closed_limit:
                 eye_state = "closed"
-            elif left_open >= open_limit and right_open >= open_limit:
+            elif max(left_open, right_open) >= open_limit:
+                # One clearly open eye is enough to reject a bilateral sleep
+                # closure. EAR remains a fallback for mixed/uncertain scores.
                 eye_state = "open"
 
         return {
