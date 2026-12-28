@@ -346,3 +346,15 @@ The serial safety output is disabled by default. On the Pi, install
 device, and run the service. It sends newline-delimited JSON at 10 Hz. See
 [`docs/pi_validation_and_dataset.md`](docs/pi_validation_and_dataset.md) for the
 hardware acceptance checklist, protocol, eyewear behavior, and dataset process.
+
+
+## Sunglasses-aware eye monitoring
+
+The current driver-monitoring branch uses FaceAttribNet (ONNX Runtime) to classify sunglasses separately from transparent eyeglasses. Install ONNX Runtime and download the model before starting the live monitor:
+
+```powershell
+python -m pip install onnxruntime
+python tools/download_face_attribute_model.py
+```
+
+See [the sunglasses detection and validation guide](docs/sunglasses_detection.md) for details and limitations.
