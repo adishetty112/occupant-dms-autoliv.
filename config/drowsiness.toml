@@ -8,15 +8,18 @@ perclos_threshold = 0.80
 yaw_threshold_degrees = 20.0
 
 [vision]
-# A face may still be found when dark glasses obscure the eye region. Mark the
-# vision channel unavailable after this many consecutive unreliable eye frames.
-occlusion_frames = 30
-min_eye_width_fraction = 0.035
-min_eye_roi_stddev = 4.5
-# Additional conservative eye-visibility checks; tune only with labelled recordings.
-min_eye_edge_variance = 2.0
-min_eye_cheek_contrast = 18.0
-dark_lens_max_texture = 22.0
+# FaceAttribNet runs on the MediaPipe full-face crop. The ONNX file is downloaded
+# separately and SHA-256 verified by tools/download_face_attribute_model.py.
+attribute_model_path = "models/face_attrib_net.onnx"
+attribute_inference_interval_frames = 3
+attribute_cpu_threads = 2
+
+# Temporal hysteresis for model sunglasses probability.
+sunglasses_enter_threshold = 0.65
+sunglasses_exit_threshold = 0.30
+sunglasses_enter_predictions = 2
+sunglasses_exit_predictions = 2
+sunglasses_history_size = 3
 
 [output]
 # NDJSON (one JSON object plus newline) is sent at 10 Hz for STM32 integration.
