@@ -8,16 +8,22 @@ import tomllib
 import time
 
 from .face_attribute import FaceAttributeModel, TemporalSunglassesGate
+from .temporal_conditions import HeadTurnDebouncer, SustainedEyeClosureTimer
 
 # --- Constants ---
 DEFAULT_CONFIG = {
     "ear_closed": 0.22,
-    "ear_consecutive_frames": 20,
+    "sleep_closed_seconds": 3.0,
+    "sleep_gap_tolerance_seconds": 0.12,
     "perclos_window_seconds": 30.0,
     "perclos_min_coverage_seconds": 30.0,
     "perclos_threshold": 0.30,
-    "yaw_threshold_degrees": 20.0,
-    "yaw_calibration_frames": 30,
+    "yaw_calibration_frames": 45,
+    "head_turn_enter_degrees": 32.0,
+    "head_turn_exit_degrees": 20.0,
+    "head_turn_persist_seconds": 1.5,
+    "head_turn_clear_seconds": 0.6,
+    "head_turn_history_size": 7,
     "attribute_model_path": "models/face_attrib_net.onnx",
     "attribute_inference_interval_frames": 3,
     "attribute_cpu_threads": 2,
@@ -164,10 +170,21 @@ class DriverMonitor:
             min_tracking_confidence=0.5,
             static_image_mode=False
         )
-        self.ear_counter = 0
+        self.ear_counter = 0  # retained for backward-compatible diagnostics
         self.perclos_buffer = []
         self.driver_state = "alert"
         self.unreliable_eye_frames = 0
+        self.eye_closure_timer = SustainedEyeClosureTimer(
+            required_seconds=self.config.get("sleep_closed_seconds", 3.0),
+            gap_tolerance_seconds=self.config.get("sleep_gap_tolerance_seconds", 0.12),
+        )
+        self.head_turn_filter = HeadTurnDebouncer(
+            enter_degrees=self.config.get("head_turn_enter_degrees", 32.0),
+            exit_degrees=self.config.get("head_turn_exit_degrees", 20.0),
+            persist_seconds=self.config.get("head_turn_persist_seconds", 1.5),
+            clear_seconds=self.config.get("head_turn_clear_seconds", 0.6),
+            history_size=self.config.get("head_turn_history_size", 7),
+        )
 
         self.project_root = Path(__file__).resolve().parents[2]
         yolo_path = self.project_root / "yolov8n.pt"
@@ -209,6 +226,49 @@ class DriverMonitor:
         self.yaw_baseline_degrees = None
 
         print("[DriverMonitor] Initialized with MediaPipe Face Mesh")
+
+    def _update_head_pose(self, landmarks, image_w, image_h):
+        """Calibrate neutral yaw, smooth it and require a sustained head turn."""
+        pose = get_head_pose(landmarks, image_w, image_h)
+        if pose[0] is None:
+            filtered = self.head_turn_filter.update(None)
+            return {
+                "pitch": None,
+                "yaw_raw": None,
+                "yaw": filtered["yaw"],
+                "head_pose_calibrated": self.yaw_baseline_degrees is not None,
+                "head_turn_active": filtered["active"],
+                "head_turn_candidate_seconds": filtered["candidate_seconds"],
+            }
+
+        pitch, raw_yaw, roll = pose
+        if self.yaw_baseline_degrees is None:
+            self.yaw_baseline_samples.append(float(raw_yaw))
+            required = max(10, int(self.config.get("yaw_calibration_frames", 45)))
+            if len(self.yaw_baseline_samples) >= required:
+                self.yaw_baseline_degrees = float(
+                    np.median(self.yaw_baseline_samples[-required:])
+                )
+                self.head_turn_filter.reset()
+            return {
+                "pitch": float(pitch),
+                "yaw_raw": float(raw_yaw),
+                "yaw": 0.0,
+                "head_pose_calibrated": self.yaw_baseline_degrees is not None,
+                "head_turn_active": False,
+                "head_turn_candidate_seconds": 0.0,
+            }
+
+        relative_yaw = float(raw_yaw - self.yaw_baseline_degrees)
+        filtered = self.head_turn_filter.update(relative_yaw)
+        return {
+            "pitch": float(pitch),
+            "yaw_raw": float(raw_yaw),
+            "yaw": filtered["yaw"],
+            "head_pose_calibrated": True,
+            "head_turn_active": filtered["active"],
+            "head_turn_candidate_seconds": filtered["candidate_seconds"],
+        }
 
     def _detect_phone(self, frame):
         """Detect the COCO cell-phone class independently of eye visibility."""
@@ -349,6 +409,8 @@ class DriverMonitor:
         if not result.multi_face_landmarks:
             self.no_face_frames += 1
             self.ear_counter = 0
+            self.eye_closure_timer.reset()
+            self.head_turn_filter.update(None)
             self.perclos_buffer.clear()
             self.driver_state = "no_face"
             # Do not carry a previous driver's eyewear state across a prolonged
@@ -359,10 +421,12 @@ class DriverMonitor:
                 self.sunglasses_gate.reset()
                 self.yaw_baseline_samples.clear()
                 self.yaw_baseline_degrees = None
+                self.head_turn_filter.reset()
             return (self._draw(frame, state_info) if draw else frame), state_info
 
         self.no_face_frames = 0
         landmarks = result.multi_face_landmarks[0].landmark
+        head_info = self._update_head_pose(landmarks, w, h)
 
         # Phone detection is independent of eye visibility. Previously the
         # function returned early for sunglasses before this detector ran.
@@ -385,10 +449,17 @@ class DriverMonitor:
             "left_eye_open_probability": attributes.get("left_eye_open"),
             "right_eye_open_probability": attributes.get("right_eye_open"),
             "eye_state": visibility.get("eye_state", "uncertain"),
+            "pitch": head_info["pitch"],
+            "yaw": head_info["yaw"],
+            "yaw_raw": head_info["yaw_raw"],
+            "head_pose_calibrated": head_info["head_pose_calibrated"],
+            "head_turn_active": head_info["head_turn_active"],
+            "head_turn_candidate_seconds": head_info["head_turn_candidate_seconds"],
         })
 
         if visibility["vision_status"] != "available":
             self.ear_counter = 0
+            self.eye_closure_timer.reset()
             self.perclos_buffer.clear()
             self.driver_state = "vision_unavailable" if visibility["vision_status"] in (
                 "occluded", "model_missing", "model_error"
@@ -413,6 +484,14 @@ class DriverMonitor:
                 state_info.update({
                     "state": "face_detected",
                     "alert": "CHECKING EYE VISIBILITY",
+                })
+
+            # Head-pose monitoring does not require visible eyes. Keep a sustained
+            # head-turn warning available even while sunglasses hide the eyes.
+            if head_info["head_turn_active"]:
+                state_info.update({
+                    "state": "distracted",
+                    "alert": "WARNING: Sustained head turn detected.",
                 })
 
             if phone_box is not None:
@@ -488,29 +567,30 @@ class DriverMonitor:
             else:
                 yaw = float(raw_yaw - self.yaw_baseline_degrees)
 
-        # --- Consecutive eye-closure duration ---
-        if eye_closed:
-            self.ear_counter += 1
-        else:
-            self.ear_counter = 0
+        # --- Time-based eye-closure duration ---
+        closed_duration = self.eye_closure_timer.update(bool(eye_closed))
+        self.ear_counter = int(round(closed_duration * 1000.0))
+        sleeping = self.eye_closure_timer.triggered()
+
+        # The yaw filter is updated independently near the top of analyze().
+        # Do not trigger on a single noisy frame or a small natural glance.
+        filtered_yaw = head_info["yaw"]
+        yaw = filtered_yaw
+        head_turn_active = bool(head_info["head_turn_active"])
 
         # --- Determine Driver State ---
         alert_msg = None
 
-        if self.ear_counter >= self.config["ear_consecutive_frames"]:
+        if sleeping:
             self.driver_state = "sleeping"
-            alert_msg = "ALERT: Driver Sleeping!"
+            alert_msg = "CRITICAL: Eyes continuously closed for 3 seconds!"
         elif perclos is not None and perclos >= self.config["perclos_threshold"]:
             self.driver_state = "drowsy"
-            alert_msg = "WARNING: Driver Drowsy!"
-        elif (
-            self.yaw_baseline_degrees is not None
-            and yaw is not None
-            and abs(yaw) > self.config["yaw_threshold_degrees"]
-        ):
+            alert_msg = "WARNING: Sustained drowsiness pattern detected."
+        elif head_turn_active:
             self.driver_state = "distracted"
-            alert_msg = "WARNING: Driver Distracted!"
-        elif self.yaw_baseline_degrees is None:
+            alert_msg = "WARNING: Sustained head turn away from road detected."
+        elif not head_info["head_pose_calibrated"]:
             self.driver_state = "calibrating"
             alert_msg = "CALIBRATING HEAD POSE - FACE FORWARD"
         else:
@@ -520,14 +600,18 @@ class DriverMonitor:
             "state":   self.driver_state,
             "ear":     round(ear, 3),
             "perclos": round(perclos, 3) if perclos is not None else None,
-            "yaw":     round(yaw, 2) if yaw is not None else None,
-            "yaw_raw": round(raw_yaw, 2) if raw_yaw is not None else None,
+            "yaw": round(yaw, 2) if yaw is not None else None,
+            "yaw_raw": head_info["yaw_raw"],
             "yaw_baseline": (
                 round(self.yaw_baseline_degrees, 2)
                 if self.yaw_baseline_degrees is not None else None
             ),
-            "head_pose_calibrated": self.yaw_baseline_degrees is not None,
-            "pitch":   round(pitch, 2) if pitch is not None else None,
+            "head_pose_calibrated": head_info["head_pose_calibrated"],
+            "head_turn_active": head_turn_active,
+            "head_turn_candidate_seconds": head_info["head_turn_candidate_seconds"],
+            "eyes_closed_seconds": round(closed_duration, 2),
+            "sleeping_threshold_seconds": self.eye_closure_timer.required_seconds,
+            "pitch": round(head_info["pitch"], 2) if head_info["pitch"] is not None else None,
             "alert":   alert_msg,
             "vision_status": "available",
             "eyes_reliable": True,
