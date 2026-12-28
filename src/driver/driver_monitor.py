@@ -88,40 +88,64 @@ def face_geometry_is_valid(landmarks, image_w, image_h):
 
 # --- Head Pose Estimation ---
 def get_head_pose(landmarks, image_w, image_h):
-    face_3d = []
-    face_2d = []
+    """Estimate head pose using a fixed canonical 3-D face model.
 
-    key_indices = [1, 9, 57, 130, 287, 359]
+    The previous implementation incorrectly mixed pixel-space x/y values with
+    MediaPipe's normalized z coordinate in the 3-D model. The resulting pose
+    was not geometrically meaningful.
+    """
+    image_points = np.asarray([
+        (landmarks[1].x * image_w, landmarks[1].y * image_h),       # nose
+        (landmarks[152].x * image_w, landmarks[152].y * image_h),   # chin
+        (landmarks[33].x * image_w, landmarks[33].y * image_h),     # left eye outer
+        (landmarks[263].x * image_w, landmarks[263].y * image_h),   # right eye outer
+        (landmarks[61].x * image_w, landmarks[61].y * image_h),     # left mouth
+        (landmarks[291].x * image_w, landmarks[291].y * image_h),   # right mouth
+    ], dtype=np.float64)
 
-    for idx in key_indices:
-        lm = landmarks[idx]
-        x, y = int(lm.x * image_w), int(lm.y * image_h)
-        face_2d.append([x, y])
-        face_3d.append([x, y, lm.z])
+    model_points = np.asarray([
+        (0.0, 0.0, 0.0),
+        (0.0, -330.0, -65.0),
+        (-225.0, 170.0, -135.0),
+        (225.0, 170.0, -135.0),
+        (-150.0, -150.0, -125.0),
+        (150.0, -150.0, -125.0),
+    ], dtype=np.float64)
 
-    face_2d = np.array(face_2d, dtype=np.float64)
-    face_3d = np.array(face_3d, dtype=np.float64)
+    focal_length = float(image_w)
+    camera_matrix = np.asarray([
+        [focal_length, 0.0, image_w / 2.0],
+        [0.0, focal_length, image_h / 2.0],
+        [0.0, 0.0, 1.0],
+    ], dtype=np.float64)
+    distortion = np.zeros((4, 1), dtype=np.float64)
 
-    focal_length = image_w
-    cam_matrix = np.array([
-        [focal_length, 0, image_w / 2],
-        [0, focal_length, image_h / 2],
-        [0, 0, 1]
-    ])
-    dist_matrix = np.zeros((4, 1), dtype=np.float64)
-
-    success, rot_vec, trans_vec = cv2.solvePnP(
-        face_3d, face_2d, cam_matrix, dist_matrix
+    success, rotation_vector, _ = cv2.solvePnP(
+        model_points,
+        image_points,
+        camera_matrix,
+        distortion,
+        flags=cv2.SOLVEPNP_ITERATIVE,
     )
+    if not success:
+        return None, None, None
 
-    rmat, _ = cv2.Rodrigues(rot_vec)
-    angles, _, _, _, _, _ = cv2.RQDecomp3x3(rmat)
+    rotation_matrix, _ = cv2.Rodrigues(rotation_vector)
+    sy = float(np.sqrt(
+        rotation_matrix[0, 0] ** 2 + rotation_matrix[1, 0] ** 2
+    ))
+    singular = sy < 1e-6
+    if not singular:
+        x_angle = np.arctan2(rotation_matrix[2, 1], rotation_matrix[2, 2])
+        y_angle = np.arctan2(-rotation_matrix[2, 0], sy)
+        z_angle = np.arctan2(rotation_matrix[1, 0], rotation_matrix[0, 0])
+    else:
+        x_angle = np.arctan2(-rotation_matrix[1, 2], rotation_matrix[1, 1])
+        y_angle = np.arctan2(-rotation_matrix[2, 0], sy)
+        z_angle = 0.0
 
-    pitch = angles[0] * 360
-    yaw   = angles[1] * 360
-    roll  = angles[2] * 360
-
-    return pitch, yaw, roll
+    pitch, yaw, roll = np.degrees([x_angle, y_angle, z_angle])
+    return float(pitch), float(yaw), float(roll)
 
 
 # --- Main Driver Monitor Class ---
