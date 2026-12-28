@@ -43,8 +43,7 @@ class AlertEngineConditionTests(unittest.TestCase):
             engine.process_driver_state({"state": "drowsy"})
             engine.process_driver_state({"state": "sleeping"})
             active = engine.get_active_alerts()
-            self.assertGreaterEqual(len(active), 2)
-            self.assertEqual(active[0]["type"], "sleeping")
+            self.assertEqual([item["type"] for item in active], ["sleeping"])
             self.assertEqual(active[0]["level"], "CRITICAL")
 
     def test_bpm_proxy_does_not_claim_physiological_stress(self):
