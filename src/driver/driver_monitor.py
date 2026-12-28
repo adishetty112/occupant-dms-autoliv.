@@ -184,9 +184,11 @@ class DriverMonitor:
         self.driver_state = "alert"
         self.unreliable_eye_frames = 0
         self.eye_state_filter = EyeStateDebouncer(
-            closed_confirm_frames=2,
-            open_confirm_frames=2,
-            uncertain_hold_seconds=0.12,
+            # The continuous 3-second timer is the persistence filter. Start
+            # counting on the first confident bilateral-closed observation.
+            closed_confirm_frames=1,
+            open_confirm_frames=1,
+            uncertain_hold_seconds=0.10,
         )
         self.eye_closure_timer = SustainedEyeClosureTimer(
             required_seconds=self.config.get("sleep_closed_seconds", 3.0),
