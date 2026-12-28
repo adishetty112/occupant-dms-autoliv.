@@ -3,8 +3,9 @@
 # labelled OV9281 recordings from at least 2–3 drivers.
 ear_closed = 0.22
 ear_consecutive_frames = 20
-perclos_window_frames = 90
-perclos_threshold = 0.80
+perclos_window_seconds = 60.0
+# Provisional binary closed-eye ratio threshold; calibrate on labelled sessions.
+perclos_threshold = 0.30
 yaw_threshold_degrees = 20.0
 
 [vision]
