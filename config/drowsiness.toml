@@ -1,14 +1,26 @@
 [drowsiness]
-# Provisional values. Replace ear_closed after running tools/calibrate_ear.py on
-# labelled OV9281 recordings from at least 2–3 drivers.
+# Sleeping: both eyes must be confidently closed and remain closed for 3 seconds.
 ear_closed = 0.22
-ear_consecutive_frames = 20
+ear_open = 0.28
+sleep_closed_seconds = 3.0
+sleep_max_observation_gap_seconds = 0.75
+
+# Drowsiness: time-weighted bilateral closed-eye ratio over a 30-second window.
+# Wait for at least 25 seconds of valid eye observations, then require the
+# threshold to remain exceeded for 2 seconds. These are prototype thresholds.
 perclos_window_seconds = 30.0
-perclos_min_coverage_seconds = 30.0
-# Provisional closed-eye ratio threshold; calibrate on labelled sessions.
-perclos_threshold = 0.30
-yaw_threshold_degrees = 20.0
-yaw_calibration_frames = 30
+perclos_min_coverage_seconds = 25.0
+perclos_max_sample_gap_seconds = 1.0
+perclos_threshold = 0.20
+drowsy_confirm_seconds = 2.0
+
+# Head-pose values are retained for the other driver-monitoring condition.
+yaw_calibration_frames = 45
+head_turn_enter_degrees = 32.0
+head_turn_exit_degrees = 20.0
+head_turn_persist_seconds = 1.5
+head_turn_clear_seconds = 0.6
+head_turn_history_size = 7
 
 [vision]
 # FaceAttribNet runs on the MediaPipe full-face crop. The ONNX file is downloaded
