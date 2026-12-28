@@ -16,108 +16,56 @@ An AI-powered automotive safety system for real-time occupant classification, dr
 
 ---
 
-## 📌 Project Overview
+## Project Overview
 
-This system addresses three core automotive safety challenges:
+This branch is a **research/demo prototype** for driver monitoring and basic
+occupant presence detection. It is not an automotive-qualified safety system.
 
-- **Occupant Detection** — Classify all vehicle occupants in real time (adult, child, infant, pet, empty)
-- **Driver Monitoring** — Detect drowsiness, distraction, phone use, and microsleep
-- **Vital Signs** — Measure heart rate, breathing rate, and stress level contactlessly using rPPG
+## Implemented in this branch
 
-Built as a **software-first prototype** that runs on a standard laptop webcam, with full hardware integration planned for Phase 2.
+### Driver monitoring
+- FaceAttribNet (ONNX Runtime) predicts eye openness, transparent eyeglasses,
+  and sunglasses as separate attributes.
+- Sunglasses scores are temporally smoothed. EAR/PERCLOS processing is blocked
+  when the eye channel is classified as occluded or the model is unavailable.
+- Sleeping uses consecutive closed-eye predictions, with EAR as a fallback
+  when the learned eye state is uncertain.
+- Drowsiness uses a 30-second rolling closed-eye ratio. This is a **PERCLOS
+  proxy**, not a calibrated measurement of 80%-pupil occlusion.
+- Head-turn distraction uses a canonical face model and a short neutral
+  forward-facing calibration at startup.
+- Phone detection uses YOLOv8 COCO class 67. It detects a phone object near the
+  visible driver; it does not prove that the driver is holding or using it.
 
----
+### Occupant detection
+- YOLOv8 COCO detects visible people and a limited set of animals (cat, dog,
+  horse, sheep, cow).
+- The output is a frame-level person/pet count, not seat assignment.
 
+### Vital-sign estimates
+- rPPG provides experimental pulse and breathing-rate estimates from forehead
+  color changes.
+- The displayed BPM band is only a heart-rate proxy. HRV-based stress detection
+  is **not implemented**.
 
+### Alerts
+- Driver alerts: drowsy, sleeping, distracted, and phone-object detection.
+- Vital alerts: high/low BPM and abnormal breathing, subject to the experimental
+  signal-quality gate.
+- Alerts remain visible in the demo for a short active period and are logged
+  to JSON.
 
-## 🏗️ System Architecture
+## Not implemented in this branch
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      SENSOR LAYER                           │
-│         RGB Camera | IR Camera | mmWave Radar (Phase 2)     │
-└──────────────────────────┬──────────────────────────────────┘
-                           │
-┌──────────────────────────▼──────────────────────────────────┐
-│                   AI PROCESSING LAYER                       │
-│  Occupant Detection  │  Driver Monitoring  │  Vital Signs   │
-│     (YOLOv8n)        │  (MediaPipe + EAR)  │    (rPPG)      │
-└──────────────────────┬──────────────────────────────────────┘
-                       │
-┌──────────────────────▼──────────────────────────────────────┐
-│                     ALERT ENGINE                            │
-│       Multi-level alerts | Cooldown | JSON event log        │
-└──────────────────────┬──────────────────────────────────────┘
-                       │
-┌──────────────────────▼──────────────────────────────────────┐
-│                    BACKEND API                              │
-│         FastAPI + WebSocket | REST endpoints                │
-└──────────────────────┬──────────────────────────────────────┘
-                       │
-┌──────────────────────▼──────────────────────────────────────┐
-│                    DASHBOARD                                │
-│       React + Vite | Live driver state | BPM chart          │
-└─────────────────────────────────────────────────────────────┘
-```
+- Adult-versus-child-versus-infant classification.
+- Infant-left-alone detection from live camera input.
+- Seatbelt detection or per-seat occupancy mapping.
+- Validated HRV-based stress estimation.
+- A backend API or React dashboard in this branch.
 
----
-
-## ✅ Features
-
-### Occupant Detection
-- Detects and classifies occupants as **adult, child, infant, pet, or empty**
-- Powered by **YOLOv8n** pretrained on COCO dataset
-- Infant-alone detection triggers CRITICAL alert
-- Real-time bounding boxes with confidence scores
-
-### Driver Monitoring
-- **EAR (Eye Aspect Ratio)** — detects eye closure
-- **PERCLOS** — percentage eye closure over 90-frame window
-- **Head Pose Estimation** — yaw, pitch, roll via solvePnP
-- **Phone Detection** — YOLOv8 COCO class 67
-- States: `alert | drowsy | sleeping | distracted | phone_use | no_face`
-
-### Vital Signs (rPPG)
-- **Heart rate (BPM)** from forehead skin color changes
-- **Breathing rate** from slow signal modulation
-- **Stress level** from HRV analysis
-- Completely contactless — standard webcam only
-- Signal quality indicator with 10-second collection window
-
-### Alert Engine
-- 9 alert types across driver, occupant, and vitals modules
-- **CRITICAL** — sleeping, phone use, infant alone, low heart rate
-- **WARNING** — drowsy, distracted, high HR, high stress, abnormal breathing
-- 5-second cooldown prevents alert spam
-- Full JSON event log with timestamps
-
-### Backend API
-- FastAPI + Uvicorn
-- WebSocket stream pushing live data every 500ms
-- REST endpoints: `/start` `/stop` `/status` `/alerts`
-- All modules integrated in a single camera loop
-
-### Live Dashboard
-- React + Vite + Recharts
-- Real-time driver state with color-coded indicator
-- Live BPM trend chart
-- Occupant seat map
-- Alert log with severity badges
-- System status panel
-
-### Background Service
-- Runs silently with no terminal window
-- Windows toast notifications for all alerts
-- Audio beep alerts (CRITICAL = 3 beeps, WARNING = 1 beep)
-- Lighting normalization via CLAHE
-- State saved to `logs/latest_state.json` every second
-
-### Demo Recorder
-- Combined camera view with full HUD overlay
-- Records MP4 video with all detections visible
-- PERCLOS progress bar, vital signs, alert banners
-
----
+See [the detection capability matrix](docs/detection_classes.md) and
+[the sunglasses validation guide](docs/sunglasses_detection.md) for limitations
+and required evaluation steps.
 
 ## 🛠️ Tech Stack
 
