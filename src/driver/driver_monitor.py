@@ -65,31 +65,65 @@ def calculate_ear(landmarks, eye_indices, image_w, image_h):
 
 
 def eye_measurement_is_reliable(frame, landmarks, config):
-    """Reject inferred/occluded eye measurements while retaining face presence.
+    """Conservatively assess whether both eye regions contain visible detail.
 
-    Face Mesh can detect a face through dark glasses, but its generated eye
-    landmarks are not evidence that the eyelids are visible.  We require sane
-    eye geometry and local image texture around both eye regions.  The temporal
-    debounce in ``analyze`` prevents momentary glare from changing state.
+    Face Mesh may hallucinate plausible landmarks behind sunglasses.  Therefore
+    landmark geometry alone is never treated as proof of eye visibility.  This
+    checks local texture, edge detail, and eye-to-cheek brightness contrast.
+    It is a visibility gate, NOT a trained sunglasses classifier; ambiguous
+    frames fail closed so EAR/PERCLOS are not calculated from guessed landmarks.
     """
     h, w = frame.shape[:2]
     face_width = abs(landmarks[RIGHT_EAR_PT].x - landmarks[LEFT_EAR_PT].x)
-    widths = []
-    texture = []
+    if not np.isfinite(face_width) or face_width <= 0:
+        return False
+
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    widths, texture, edge_detail, contrast = [], [], [], []
     for eye in (LEFT_EYE, RIGHT_EYE):
-        points = np.array([(landmarks[i].x * w, landmarks[i].y * h) for i in eye])
-        if not np.isfinite(points).all() or (points < 0).any() or (points[:, 0] >= w).any() or (points[:, 1] >= h).any():
+        points = np.array([(landmarks[i].x * w, landmarks[i].y * h) for i in eye], dtype=np.float32)
+        if (not np.isfinite(points).all() or (points < 0).any()
+                or (points[:, 0] >= w).any() or (points[:, 1] >= h).any()):
             return False
-        widths.append(np.linalg.norm(points[0] - points[3]) / max(face_width * w, 1.0))
-        x1, y1 = np.floor(points.min(axis=0) - 4).astype(int)
-        x2, y2 = np.ceil(points.max(axis=0) + 5).astype(int)
+
+        widths.append(float(np.linalg.norm(points[0] - points[3]) / max(face_width * w, 1.0)))
+        x1, y1 = np.floor(points.min(axis=0) - 3).astype(int)
+        x2, y2 = np.ceil(points.max(axis=0) + 4).astype(int)
         x1, y1, x2, y2 = max(x1, 0), max(y1, 0), min(x2, w), min(y2, h)
         roi = gray[y1:y2, x1:x2]
-        if roi.size == 0:
+        if roi.size < 16 or min(roi.shape) < 3:
             return False
+
         texture.append(float(roi.std()))
-    return min(widths) >= config["min_eye_width_fraction"] and min(texture) >= config["min_eye_roi_stddev"]
+        edge_detail.append(float(cv2.Laplacian(roi, cv2.CV_64F).var()))
+
+        # Compare each eye patch with nearby upper-cheek skin. Dark lenses often
+        # suppress eye-region brightness; relative contrast is safer than an
+        # absolute brightness threshold across different skin tones/lighting.
+        cx = int(points[:, 0].mean())
+        cy = int(points[:, 1].mean())
+        cheek_y1 = min(h - 1, max(0, y2 + max(2, int(0.025 * h))))
+        cheek_y2 = min(h, cheek_y1 + max(4, int(0.035 * h)))
+        cheek_x1 = max(0, cx - max(3, int(0.025 * w)))
+        cheek_x2 = min(w, cx + max(3, int(0.025 * w)))
+        cheek = gray[cheek_y1:cheek_y2, cheek_x1:cheek_x2]
+        if cheek.size:
+            contrast.append(float(np.median(cheek) - np.median(roi)))
+        else:
+            contrast.append(0.0)
+
+    geometry_ok = min(widths) >= config["min_eye_width_fraction"]
+    detail_ok = (
+        min(texture) >= config["min_eye_roi_stddev"]
+        and min(edge_detail) >= config.get("min_eye_edge_variance", 2.0)
+    )
+    # A dark, low-detail patch on BOTH sides is a strong occlusion clue.  Do not
+    # reject solely for darkness: lighting and natural skin variation differ.
+    dark_lens_hint = (
+        min(contrast) >= config.get("min_eye_cheek_contrast", 18.0)
+        and min(texture) < config.get("dark_lens_max_texture", 22.0)
+    )
+    return geometry_ok and detail_ok and not dark_lens_hint
 
 
 # --- Head Pose Estimation ---
