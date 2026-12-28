@@ -133,7 +133,6 @@ class AlertEngine:
         """
         bpm      = vitals_info.get("bpm", 0)
         breath   = vitals_info.get("breathing_rate", 0)
-        stress   = vitals_info.get("stress", "normal")
         quality  = vitals_info.get("signal_quality", "weak")
         alerts   = []
 
@@ -161,11 +160,10 @@ class AlertEngine:
                 )
                 alerts.append(entry)
 
-        # Stress check
-        if stress == "high" and not self._is_on_cooldown("high_stress"):
-            rule  = ALERT_RULES["high_stress"]
-            entry = self._log_alert("high_stress", rule["level"], rule["message"])
-            alerts.append(entry)
+        # Do not trigger a physiological stress alert from BPM alone.
+        # The current rPPG "stress" field is only a heart-rate band proxy;
+        # validated stress estimation would require additional features such as
+        # HRV and a separately validated signal-quality pipeline.
 
         return alerts
 
