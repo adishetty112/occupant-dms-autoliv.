@@ -175,6 +175,7 @@ class DriverMonitor:
         self.attribute_frame_count = 0
         self.attribute_last = None
         self.visibility_last = None
+        self.no_face_frames = 0
 
         print("[DriverMonitor] Initialized with MediaPipe Face Mesh")
 
@@ -261,6 +262,17 @@ class DriverMonitor:
         }
 
     def analyze(self, frame, draw=True):
+        if frame is None:
+            raise ValueError("DriverMonitor received an empty frame")
+        if frame.ndim == 2:
+            frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+        elif frame.ndim == 3 and frame.shape[2] == 1:
+            frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+        elif frame.ndim == 3 and frame.shape[2] == 4:
+            frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+        elif frame.ndim != 3 or frame.shape[2] != 3:
+            raise ValueError(f"Unsupported camera frame shape: {frame.shape}")
+
         h, w = frame.shape[:2]
         rgb   = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         result = self.face_mesh.process(rgb)
@@ -277,11 +289,19 @@ class DriverMonitor:
         }
 
         if not result.multi_face_landmarks:
+            self.no_face_frames += 1
             self.ear_counter = 0
             self.perclos_buffer.clear()
             self.driver_state = "no_face"
+            # Do not carry a previous driver's eyewear state across a prolonged
+            # loss of face tracking. The next detected face must be reclassified.
+            if self.no_face_frames >= 15:
+                self.attribute_last = None
+                self.visibility_last = None
+                self.sunglasses_gate.reset()
             return (self._draw(frame, state_info) if draw else frame), state_info
 
+        self.no_face_frames = 0
         landmarks = result.multi_face_landmarks[0].landmark
         visibility = self._predict_eye_visibility(frame, landmarks)
         attributes = visibility.get("attributes", {})
