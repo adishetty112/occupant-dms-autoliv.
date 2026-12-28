@@ -1,0 +1,24 @@
+# Thermal input is opt-in. The existing normal-camera demo remains RGB by default.
+[camera]
+index = 0
+units = "grayscale" # grayscale, raw_counts, celsius, or kelvin
+
+[model]
+path = "models/thermal_driver_v1.onnx"
+input_width = 224
+input_height = 224
+
+[preprocessing]
+# Fixed training/inference range. Grayscale UVC preview default is 0..255.
+# For raw_counts or radiometric temperature frames, set these to calibrated
+# bounds in the same units as the camera frames.
+input_min = 0.0
+input_max = 255.0
+
+[thresholds]
+face_threshold = 0.50
+eye_closed_probability = 0.45
+eye_open_probability = 0.60
+
+# Temporal settings are inherited from config/drowsiness.toml so both camera
+# branches use the same alert transition durations.
