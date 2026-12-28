@@ -42,7 +42,7 @@ DEFAULT_CONFIG = {
     "sunglasses_exit_predictions": 2,
     "sunglasses_history_size": 3,
     "eye_closed_probability": 0.20,
-    "eye_open_probability": 0.65,
+    "eye_open_probability": 0.50,
 }
 
 
