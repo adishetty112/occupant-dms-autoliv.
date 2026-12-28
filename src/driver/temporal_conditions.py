@@ -1,4 +1,4 @@
-"""Time-based debouncing for eye closure and head-turn conditions."""
+"""Time-based filters for eye closure, drowsiness and head-turn signals."""
 from __future__ import annotations
 
 import time
@@ -6,46 +6,187 @@ from collections import deque
 from statistics import median
 
 
-class SustainedEyeClosureTimer:
-    """Trigger only after eyes remain classified closed for a required duration."""
+class EyeStateDebouncer:
+    """Suppress single-frame open/closed eye classification noise."""
 
-    def __init__(self, required_seconds: float = 3.0, gap_tolerance_seconds: float = 0.12):
-        if required_seconds <= 0 or gap_tolerance_seconds < 0:
-            raise ValueError("Invalid eye-closure timer configuration")
+    def __init__(
+        self,
+        closed_confirm_frames: int = 2,
+        open_confirm_frames: int = 2,
+        uncertain_hold_seconds: float = 0.12,
+    ):
+        self.closed_confirm_frames = max(1, int(closed_confirm_frames))
+        self.open_confirm_frames = max(1, int(open_confirm_frames))
+        self.uncertain_hold_seconds = max(0.0, float(uncertain_hold_seconds))
+        self.state = "uncertain"
+        self.candidate = None
+        self.candidate_count = 0
+        self.last_certain_at = None
+
+    def reset(self):
+        self.state = "uncertain"
+        self.candidate = None
+        self.candidate_count = 0
+        self.last_certain_at = None
+
+    def update(self, raw_state: str, now: float | None = None) -> str:
+        current = time.monotonic() if now is None else float(now)
+
+        if raw_state not in ("open", "closed"):
+            if (
+                self.last_certain_at is None
+                or current - self.last_certain_at > self.uncertain_hold_seconds
+            ):
+                self.state = "uncertain"
+                self.candidate = None
+                self.candidate_count = 0
+            return self.state
+
+        self.last_certain_at = current
+        if raw_state == self.state:
+            self.candidate = None
+            self.candidate_count = 0
+            return self.state
+
+        if raw_state == self.candidate:
+            self.candidate_count += 1
+        else:
+            self.candidate = raw_state
+            self.candidate_count = 1
+
+        required = (
+            self.closed_confirm_frames if raw_state == "closed"
+            else self.open_confirm_frames
+        )
+        if self.candidate_count >= required:
+            self.state = raw_state
+            self.candidate = None
+            self.candidate_count = 0
+        return self.state
+
+
+class SustainedEyeClosureTimer:
+    """Trigger after a continuous eye-closed interval reaches the duration."""
+
+    def __init__(self, required_seconds: float = 3.0):
+        if required_seconds <= 0:
+            raise ValueError("required_seconds must be positive")
         self.required_seconds = float(required_seconds)
-        self.gap_tolerance_seconds = float(gap_tolerance_seconds)
         self.started_at = None
-        self.last_closed_at = None
 
     def reset(self):
         self.started_at = None
-        self.last_closed_at = None
 
     def update(self, eyes_closed: bool, now: float | None = None) -> float:
         current = time.monotonic() if now is None else float(now)
         if eyes_closed:
             if self.started_at is None:
                 self.started_at = current
-            self.last_closed_at = current
             return max(0.0, current - self.started_at)
 
-        if self.started_at is None:
-            return 0.0
+        self.reset()
+        return 0.0
 
-        last_closed = self.last_closed_at if self.last_closed_at is not None else current
-        if current - last_closed > self.gap_tolerance_seconds:
+    def triggered(self, now: float | None = None) -> bool:
+        current = time.monotonic() if now is None else float(now)
+        return (
+            self.started_at is not None
+            and current - self.started_at >= self.required_seconds
+        )
+
+
+class RollingClosedEyeRatio:
+    """Time-weighted closed-eye ratio, excluding uncertain and missing intervals."""
+
+    def __init__(
+        self,
+        window_seconds: float = 30.0,
+        minimum_coverage_seconds: float = 25.0,
+        maximum_sample_gap_seconds: float = 0.25,
+    ):
+        if window_seconds <= 0 or minimum_coverage_seconds <= 0:
+            raise ValueError("Window and minimum coverage must be positive")
+        if minimum_coverage_seconds > window_seconds:
+            raise ValueError("Minimum coverage cannot exceed the window")
+        self.window_seconds = float(window_seconds)
+        self.minimum_coverage_seconds = float(minimum_coverage_seconds)
+        self.maximum_sample_gap_seconds = float(maximum_sample_gap_seconds)
+        self.samples = deque()
+
+    def reset(self):
+        self.samples.clear()
+
+    def update(self, eye_state: str, now: float | None = None):
+        current = time.monotonic() if now is None else float(now)
+        normalized = eye_state if eye_state in ("open", "closed") else "uncertain"
+        if self.samples and current <= self.samples[-1][0]:
+            # Ignore duplicate/out-of-order timestamps rather than corrupting
+            # elapsed-time weighting.
+            return
+        self.samples.append((current, normalized))
+        cutoff = current - self.window_seconds
+        # Keep one sample before the cutoff so its state can describe the
+        # portion of an interval that overlaps the rolling window.
+        while len(self.samples) > 2 and self.samples[1][0] <= cutoff:
+            self.samples.popleft()
+
+    def value(self, now: float | None = None) -> float | None:
+        current = time.monotonic() if now is None else float(now)
+        if len(self.samples) < 2:
+            return None
+
+        cutoff = current - self.window_seconds
+        covered_seconds = 0.0
+        closed_seconds = 0.0
+        items = list(self.samples)
+
+        for index, (sample_time, state) in enumerate(items):
+            next_time = items[index + 1][0] if index + 1 < len(items) else current
+            gap = next_time - sample_time
+            if gap <= 0 or gap > self.maximum_sample_gap_seconds:
+                continue
+
+            interval_start = max(sample_time, cutoff)
+            interval_end = min(next_time, current)
+            duration = max(0.0, interval_end - interval_start)
+            if duration <= 0 or state == "uncertain":
+                continue
+
+            covered_seconds += duration
+            if state == "closed":
+                closed_seconds += duration
+
+        if covered_seconds < self.minimum_coverage_seconds:
+            return None
+        return min(1.0, max(0.0, closed_seconds / covered_seconds))
+
+
+class SustainedConditionTimer:
+    """Require a condition to stay true for a duration before raising it."""
+
+    def __init__(self, required_seconds: float = 2.0):
+        if required_seconds <= 0:
+            raise ValueError("required_seconds must be positive")
+        self.required_seconds = float(required_seconds)
+        self.started_at = None
+
+    def reset(self):
+        self.started_at = None
+
+    def update(self, condition: bool, now: float | None = None) -> float:
+        current = time.monotonic() if now is None else float(now)
+        if not condition:
             self.reset()
             return 0.0
-
+        if self.started_at is None:
+            self.started_at = current
         return max(0.0, current - self.started_at)
 
     def triggered(self, now: float | None = None) -> bool:
         current = time.monotonic() if now is None else float(now)
         return (
             self.started_at is not None
-            and self.last_closed_at is not None
             and current - self.started_at >= self.required_seconds
-            and current - self.last_closed_at <= self.gap_tolerance_seconds
         )
 
 
