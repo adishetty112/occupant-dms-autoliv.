@@ -474,8 +474,8 @@ class DriverMonitor:
             "state":   self.driver_state,
             "ear":     round(ear, 3),
             "perclos": round(perclos, 3),
-            "yaw":     round(yaw, 2),
-            "pitch":   round(pitch, 2),
+            "yaw":     round(yaw, 2) if yaw is not None else None,
+            "pitch":   round(pitch, 2) if pitch is not None else None,
             "alert":   alert_msg,
             "vision_status": "available",
             "eyes_reliable": True,
@@ -485,6 +485,7 @@ class DriverMonitor:
             "eyeglasses_probability": attributes.get("eyeglasses"),
             "left_eye_open_probability": attributes.get("left_eye_open"),
             "right_eye_open_probability": attributes.get("right_eye_open"),
+            "phone_detected": phone_box is not None,
         }
 
         # Phone-use object result was computed independently above.
