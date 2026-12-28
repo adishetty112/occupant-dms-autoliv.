@@ -1,4 +1,5 @@
 import cv2
+import os
 import time
 import numpy as np
 from datetime import datetime
@@ -10,10 +11,17 @@ from vitals.rppg                import RPPGMonitor
 from alerts.alert_engine        import AlertEngine
 
 # --- Config ---
-OUTPUT_DIR  = "../demo"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+OUTPUT_DIR = str(PROJECT_ROOT / "demo")
 WINDOW_NAME = "Autoliv DMS - Live Demo"
-FPS         = 20
-RECORD      = True   # set False to just view without saving
+
+# Camera 1 reported 1280x720 on this setup and is likely the Camo virtual camera.
+# Override without editing code, e.g. PowerShell: $env:DMS_CAMERA_INDEX = "0"
+CAMERA_INDEX = int(os.environ.get("DMS_CAMERA_INDEX", "1"))
+CAMERA_WIDTH = 1280
+CAMERA_HEIGHT = 720
+FPS = 30
+RECORD = True   # set False to just view without saving
 
 # --- Colors ---
 C_GREEN  = (0, 255, 140)
@@ -188,13 +196,29 @@ def run_demo():
     rppg_monitor      = RPPGMonitor()
     alert_engine      = AlertEngine()
 
-    cap = cv2.VideoCapture(0)
+    cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW)
     if not cap.isOpened():
-        print("[Error] Cannot open camera")
+        print(f"[Error] Cannot open camera index {CAMERA_INDEX}.")
+        print("Try another index with: $env:DMS_CAMERA_INDEX = \"0\"")
         return
+
+    # Request the known Camo feed size. The device may negotiate a different
+    # supported size; always use the actual dimensions reported by the driver.
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
+    cap.set(cv2.CAP_PROP_FPS, FPS)
+    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
     fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     fh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    camera_fps = cap.get(cv2.CAP_PROP_FPS)
+    recording_fps = camera_fps if 1 <= camera_fps <= 120 else float(FPS)
+    print(
+        f"[Demo] Camera {CAMERA_INDEX}: {fw}x{fh} @ "
+        f"{recording_fps:.1f} FPS (requested {CAMERA_WIDTH}x{CAMERA_HEIGHT} @ {FPS})"
+    )
+    if fw < 1280 or fh < 720:
+        print("[Warning] Camera delivered less than 720p. Check Camo Studio resolution and lens.")
 
     # Full-screen resizable window
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
@@ -206,8 +230,11 @@ def run_demo():
         ts       = datetime.now().strftime("%Y%m%d_%H%M%S")
         out_path = f"{OUTPUT_DIR}/autoliv_demo_{ts}.mp4"
         fourcc   = cv2.VideoWriter_fourcc(*"mp4v")
-        writer   = cv2.VideoWriter(out_path, fourcc, FPS, (fw, fh))
-        print(f"[Demo] Recording to {out_path}")
+        writer   = cv2.VideoWriter(out_path, fourcc, recording_fps, (fw, fh))
+        if not writer.isOpened():
+            cap.release()
+            raise RuntimeError(f"Could not create demo recording: {out_path}")
+        print(f"[Demo] Recording {fw}x{fh} @ {recording_fps:.1f} FPS to {out_path}")
 
     print("[Demo] Running - press Q to stop")
     start    = time.time()
@@ -218,14 +245,14 @@ def run_demo():
         if not ret:
             break
 
+        # Keep the camera image untouched for display and recording. Applying
+        # CLAHE to the whole frame made the demo look processed and can distort
+        # the green-channel signal used by rPPG.
         raw_frame = frame.copy()
-        frame = normalize_frame(frame)
-
-        # Run modules
-        detections         = occupant_detector.detect(frame)
-        seat_map           = occupant_detector.get_seat_map(detections)
-        _, driver_info     = driver_monitor.analyze(raw_frame, draw=False)
-        frame, vitals_info = rppg_monitor.analyze(frame)
+        detections = occupant_detector.detect(raw_frame)
+        seat_map = occupant_detector.get_seat_map(detections)
+        _, driver_info = driver_monitor.analyze(raw_frame, draw=False)
+        frame, vitals_info = rppg_monitor.analyze(raw_frame.copy())
 
         # Occupant boxes
         frame = occupant_detector.draw(frame, detections)
