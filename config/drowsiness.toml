@@ -28,6 +28,9 @@ head_turn_history_size = 7
 attribute_model_path = "models/face_attrib_net.onnx"
 attribute_inference_interval_frames = 3
 attribute_cpu_threads = 2
+# FaceAttribNet provides independent left/right eye-open probabilities.
+eye_closed_probability = 0.20
+eye_open_probability = 0.50
 
 # Temporal hysteresis for model sunglasses probability.
 sunglasses_enter_threshold = 0.65
