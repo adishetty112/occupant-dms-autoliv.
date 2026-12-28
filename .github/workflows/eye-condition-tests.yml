@@ -31,7 +31,7 @@ jobs:
             tools/evaluate_driver_conditions.py
 
       - name: Test sleeping and drowsiness timing
-        run: python -m unittest discover -s tests -p "test_eye_condition_logic.py" -v
+        run: python -m unittest discover -s tests -p "test_eye*.py" -v
 
       - name: Test driver alert handling
         run: python -m unittest discover -s tests -p "test_alert_engine_conditions.py" -v
