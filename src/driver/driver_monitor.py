@@ -363,6 +363,11 @@ class DriverMonitor:
             "alert":   alert_msg,
             "vision_status": "available",
             "eyes_reliable": True,
+            "eye_visibility": "visible",
+            "sunglasses_probability": visibility.get("sunglasses_probability"),
+            "eyeglasses_probability": attributes.get("eyeglasses"),
+            "left_eye_open_probability": attributes.get("left_eye_open"),
+            "right_eye_open_probability": attributes.get("right_eye_open"),
         }
 
         # Phone detection using YOLOv8
@@ -414,6 +419,15 @@ class DriverMonitor:
                     (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
         cv2.putText(frame, f"Yaw     : {yaw} deg",
                     (10, 110), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
+        eye_label = info.get("eye_visibility", info.get("vision_status", "unknown"))
+        sunglasses_probability = info.get("sunglasses_probability")
+        probability_text = (
+            f" ({float(sunglasses_probability):.2f})"
+            if sunglasses_probability is not None else ""
+        )
+        eye_color = (0, 0, 255) if eye_label == "sunglasses" else (255, 255, 255)
+        cv2.putText(frame, f"Eyes    : {str(eye_label).upper()}{probability_text}",
+                    (10, 135), cv2.FONT_HERSHEY_SIMPLEX, 0.5, eye_color, 1)
 
         # Alert banner
         if alert:
