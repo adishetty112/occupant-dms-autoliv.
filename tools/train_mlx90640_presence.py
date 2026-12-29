@@ -103,13 +103,19 @@ def main() -> int:
         if line.strip() and json.loads(line)["split"] == "val"
         and json.loads(line)["label"] in LABELS
     ]
-    if len(train_arrays) < 40 or len(val_arrays) < 20:
+    train_counts = {name: train_labels.count(name) for name in LABELS}
+    val_counts = {name: val_labels.count(name) for name in LABELS}
+    if (
+        min(train_counts.values()) < 40
+        or min(val_counts.values()) < 20
+        or len(train_arrays) < 80
+        or len(val_arrays) < 40
+    ):
         raise SystemExit(
-            f"Collect more frames: train={len(train_arrays)}, val={len(val_arrays)}. "
-            "Aim for at least 40 train and 20 val frames in EACH class."
+            f"Insufficient labelled frames. Train counts={train_counts}; "
+            f"validation counts={val_counts}. Need at least 40 train and "
+            "20 validation frames per class."
         )
-    if set(train_labels) != set(LABELS) or set(val_labels) != set(LABELS):
-        raise SystemExit("Both classes (person_present and no_person) are required in train and val.")
 
     mean = float(np.mean(np.stack(train_arrays)))
     std = float(np.std(np.stack(train_arrays)))
