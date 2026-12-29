@@ -7,6 +7,7 @@ and Q to quit. Use --split train, then a separate session with --split val.
 from __future__ import annotations
 
 import argparse
+import sys
 import json
 import time
 from pathlib import Path
@@ -18,6 +19,9 @@ from thermal.mlx90640_source import MLX90640Source
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
 DATA_ROOT = ROOT / "data" / "mlx90640_presence"
 
 
