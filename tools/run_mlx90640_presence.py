@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import cv2
@@ -13,6 +14,9 @@ from thermal.mlx90640_source import MLX90640Source
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
 CHECKPOINT = ROOT / "models" / "mlx90640_presence_v1.pt"
 
 
