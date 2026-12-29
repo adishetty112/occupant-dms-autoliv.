@@ -28,3 +28,11 @@ node_modules/
 
 # Local webcam pseudo-label dataset (do not commit captured images)
 /data/webcam_rgb_adaptation/
+
+# Locally captured / prepared ML datasets (keep outside source control)
+/data/processed/*.jsonl
+/data/mlx90640_presence/
+/data/sftl_*/
+ 
+# Generated evaluation reports, plots and overlays
+/reports/
