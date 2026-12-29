@@ -66,8 +66,6 @@ class MLX90640Source:
                 ).reshape(24, 32)
                 if frame.shape != (24, 32) or not np.isfinite(frame).all():
                     raise RuntimeError("MLX90640 returned an invalid temperature frame")
-                if float(frame.max() - frame.min()) < 0.01:
-                    raise RuntimeError("MLX90640 frame has no measurable temperature variation")
                 return frame.copy()
             except (ValueError, RuntimeError, OSError) as exc:
                 last_error = exc
