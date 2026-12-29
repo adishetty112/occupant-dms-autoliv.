@@ -25,3 +25,6 @@ node_modules/
 
 # Duplicate model copy
 /src/yolov8n.pt
+
+# Local webcam pseudo-label dataset (do not commit captured images)
+/data/webcam_rgb_adaptation/
