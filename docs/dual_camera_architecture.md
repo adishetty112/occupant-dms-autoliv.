@@ -1,17 +1,16 @@
-# Dual RGB and Thermal Driver Monitoring Architecture
+# Dual RGB, MLX90640 Thermal Array, and Driver Monitoring Architecture
 
-## Goal
+## Hardware target
 
-Support the same DMS application and common driver-state/alert interface with
-either a conventional visible-light RGB camera or a long-wave-infrared (LWIR)
-thermal camera.
+The thermal hardware listed in the project sensor specification is the
+**MLX90640 55° breakout**. This is a 32×24 array of calibrated temperature
+measurements (768 pixels) read over I²C. It is not a conventional thermal
+video camera and it does not contain enough spatial detail for facial
+landmarks, eye contours, yawning geometry, or head pose.
 
-This does **not** mean reusing the same RGB model weights on thermal images.
-The current RGB branch uses MediaPipe Face Mesh and FaceAttribNet ONNX, whose
-published RGB examples do not establish thermal-domain performance. Thermal
-frames require their own trained perception checkpoint and calibrated
-preprocessing. Both branches should emit the same core state fields so the
-existing alert engine can consume them.
+The Raspberry Pi Global Shutter Camera (SC0715) remains the primary detailed
+face/eye camera. The MLX90640 is a separate low-resolution thermal channel for
+coarse person-presence and temperature-pattern experiments.
 
 ## Branch boundaries
 
@@ -20,119 +19,92 @@ existing alert engine can consume them.
 - Do not add thermal implementation to the baseline branch or alter the
   existing RGB DriverMonitor while implementing the thermal backend.
 
-## Current code in this feature branch
+## MLX90640-specific implementation
 
-- `src/thermal/frame.py`: preserves single-channel pixels, timestamp, units,
-  and sensor identity without changing source bit depth.
-- `src/thermal/preprocessing.py`: deterministic fixed-range normalization to
-  a one-channel NCHW model tensor. Raw counts and temperature units require
-  explicit calibration bounds; per-frame auto-normalization is intentionally
-  avoided.
-- `src/thermal/onnx_driver_model.py`: thermal-specific ONNX Runtime adapter.
-- `src/thermal/driver_monitor.py`: maps thermal model outputs into the common
-  DMS driver-state fields and reuses the existing temporal-condition classes.
-- `src/thermal/opencv_source.py`: strict monochrome UVC capture adapter.
-- `src/driver/monitor_factory.py`: selects RGB or thermal perception based on
-  `DMS_CAMERA_MODE`.
-- `tools/run_thermal_demo.py`: previews a UVC thermal camera and shows the
-  inference status.
+The MLX90640 path is separate from the previously prototyped SF-TL54 landmark
+network. It does not resize a 32×24 map and pretend it contains facial detail.
 
-## Thermal ONNX output contract
+- `src/thermal/mlx90640_source.py`: reads calibrated per-pixel Celsius
+  temperatures from the MLX90640 over Raspberry Pi I²C using Adafruit's
+  CircuitPython driver.
+- `tools/run_mlx90640_capture.py`: live 32×24 thermal map preview and
+  labelled data capture. Press P for person present, N for no person, Q to quit.
+- `tools/mlx90640_presence_model.py`: small CNN expecting exactly
+  `[N, 1, 24, 32]`.
+- `tools/train_mlx90640_presence.py`: trains a binary person-presence model
+  from MLX90640 Celsius frames and saves a local checkpoint.
+- `tools/run_mlx90640_presence.py`: runs the trained model on the actual
+  MLX90640 I²C sensor.
+- `requirements-mlx90640.txt`: Raspberry Pi sensor dependencies.
 
-The thermal ONNX file is expected at
-`models/thermal_driver_v1.onnx` and must take one float32 NCHW tensor
-`[1, 1, H, W]`. It must return one tensor containing exactly five values:
+The initial model task is coarse **person present / no person** classification
+within the sensor's fixed field of view. It is not an eye-closure, drowsiness,
+sleep, breathing, or facial-landmark model.
 
-1. `face_probability` in [0, 1].
-2. `left_eye_open_probability` in [0, 1].
-3. `right_eye_open_probability` in [0, 1].
-4. `relative_yaw_degrees` in [-90, 90], relative to a forward-facing pose.
-5. `relative_pitch_degrees` in [-90, 90], relative to a forward-facing pose.
+## Raspberry Pi sensor setup
 
-The checkpoint must be trained and exported to this contract before thermal
-drowsiness/distraction inference is available. If the checkpoint is absent or
-fails, the monitor reports `vision_unavailable`; it must not fabricate an
-`alert`/awake state.
+1. Enable I²C using `sudo raspi-config` → Interface Options → I2C.
+2. Wire the breakout's power, ground, SDA and SCL according to the exact
+   breakout pinout. Use the correct logic voltage.
+3. Install the sensor dependencies:
+   `python3 -m pip install -r requirements-mlx90640.txt`.
+4. Check the common MLX90640 address:
+   `i2cdetect -y 1` (normally 0x33).
+5. Capture the training session:
+   `python tools/run_mlx90640_capture.py --split train`.
+   Press P while a person is in the intended sensor field of view and N when
+   it is empty. Collect balanced examples, with the sensor fixed in its final
+   mounting position.
+6. Stop and begin a separate validation session:
+   `python tools/run_mlx90640_capture.py --split val`.
+7. Copy the `data/mlx90640_presence/` folder to a PyTorch training machine.
 
-## Sensor input and preprocessing
+## Train and deploy the MLX90640 model
 
-The OpenCV adapter currently accepts a single-channel monochrome UVC stream.
-A vendor SDK adapter should implement the `ThermalSource` protocol when a
-camera exposes radiometric raw counts or calibrated temperature arrays.
+Train on a PyTorch machine (the laptop GPU can be used):
 
-A pseudocolor three-channel preview is rejected. For raw counts, Celsius, or
-Kelvin frames, configure fixed `input_min` and `input_max` values from the
-camera calibration and training data. These bounds and preprocessing must be
-identical during training and inference. Keep original 14/16-bit data for
-storage and annotation; display normalization must never replace model input.
+`python tools/train_mlx90640_presence.py --epochs 30`
 
-## Camera selection
+The checkpoint is saved locally at
+`models/mlx90640_presence_v1.pt` (not committed to GitHub). Copy the trained
+checkpoint back to the Raspberry Pi and run:
 
-Use the unified launcher for either modality. The existing RGB demo remains
-unchanged and remains the default.
+`python tools/run_mlx90640_presence.py`
 
-```powershell
-# Existing normal camera
-$env:DMS_CAMERA_MODE = "rgb"
-python tools/run_dms.py
+The model uses CPU inference on Raspberry Pi and consumes the original
+24×32 temperature array. Colour maps are display-only and must never be fed
+into model inference.
 
-# Thermal camera
-$env:DMS_CAMERA_MODE = "thermal"
-$env:DMS_THERMAL_CAMERA_INDEX = "0"
-$env:DMS_THERMAL_UNITS = "grayscale"
-python tools/run_dms.py
-```
+## Dataset and validation requirements
 
-Thermal camera index and units can also be set in `config/thermal.toml`.
-For radiometric input, use `raw_counts`, `celsius`, or `kelvin` and set
-matching fixed `input_min` / `input_max` values in that file.
+Capture in the final physical mounting position. Collect both classes across
+different cabin temperatures, driver positions, clothing, and lighting/HVAC
+conditions. Keep validation recordings from a separate session. The current
+trainer requires at least 40 train and 20 validation frames per class; this is
+only a minimum software gate, not enough evidence for deployment.
 
-The monitor factory can also select the backend programmatically:
+This is an experimental presence model, not a safety-rated occupant or driver
+monitor. Measure false positives and false negatives on additional sessions
+and people before integration.
 
-```python
-from driver.monitor_factory import create_driver_monitor
+## Existing higher-resolution thermal prototype
 
-monitor = create_driver_monitor("rgb")      # existing RGB monitor
-monitor = create_driver_monitor("thermal")  # thermal ONNX monitor
-```
+The older `src/thermal/onnx_driver_model.py` and
+`src/thermal/driver_monitor.py` expect a separate higher-resolution,
+single-channel thermal model returning five face/eye/head-pose values. That
+legacy interface is **not compatible with the MLX90640 model** and must not be
+used for the MLX90640 path. No eye or head-pose capability is claimed for the
+MLX90640.
 
-The current thermal path supports thermal driver face/eye-state/head-pose
-outputs only. RGB-specific rPPG pulse estimation, sunglasses classification,
-YOLO phone detection, and occupant/pet detection are not automatically
-available on thermal frames. They need separate validation or thermal models.
+## RGB camera integration
 
-## Dataset and model training status
+The Raspberry Pi Global Shutter camera remains the detailed visible-light
+branch for face landmarks, eye closure, head pose and phone detection. The
+RGB and MLX90640 branches should report their own confidence/status fields;
+only fuse their outputs after independent validation on the installed hardware.
 
-No trained thermal ONNX checkpoint is committed in this repository yet.
-The public ThermalImagesDataset associated with Knapik et al. (2024) is a
-useful academic starting point for thermal face/yawning/head-pose work, but its
-repository restricts use to academic/research purposes and explicitly excludes
-commercial use. Its in-vehicle data includes six people, so it is not adequate
-alone for broad generalization. Check the dataset terms directly before use:
+## Project qualification
 
-- https://github.com/mat02/ThermalImagesDataset
-- https://www.mdpi.com/2079-9292/13/17/3502
-
-The model must be trained and evaluated using subject-independent splits. Keep
-all frames from a participant/session in one split to prevent adjacent-frame
-leakage. Collect additional labelled footage from the target camera at the
-actual mounting position, including eyewear, face angles, yawning, normal
-talking, eye closure, different cabin temperatures, and different drivers.
-
-## Validation gate
-
-Before enabling thermal alerts beyond a research demo:
-
-- Verify camera SDK format, bit depth, radiometric mode, frame rate, timestamps,
-  and dropped-frame behavior.
-- Confirm that the model's face/eye/head-pose outputs are calibrated on the
-  target camera.
-- Evaluate per-person sensitivity, specificity, false alerts per hour,
-  missed events, latency, and unavailable-camera behavior.
-- Test glasses, facial occlusion, sunlight/thermal reflections, cabin HVAC,
-  camera vibration, and changes in ambient temperature.
-- Keep RGB and thermal results separately reported until cross-modal fusion is
-  evaluated.
-
-This repository remains a research/demo prototype, not an automotive-qualified
-safety system.
+This repository is a research prototype, not an automotive-qualified safety
+system. Validate camera placement, sensor timing, dropped frames, changing
+cabin temperature, sunlight, reflections, seat positions and multiple people.
