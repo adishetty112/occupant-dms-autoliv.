@@ -118,6 +118,8 @@ def main() -> int:
     fps = 0.0
     state = "calibrating"
     closed_seconds = 0.0
+    banner = "CALIBRATING - KEEP EYES OPEN"
+    banner_color = (0, 200, 255)
 
     print("Loaded webcam-adapted checkpoint:", args.checkpoint)
     print("CALIBRATION: look forward and keep BOTH eyes comfortably open.")
@@ -171,6 +173,9 @@ def main() -> int:
                         baseline_samples = {"left": [], "right": []}
                         calibration_deadline = now + args.calibration_seconds
                     else:
+                        state = "uncertain"
+                        banner = "CALIBRATION COMPLETE - MONITORING"
+                        banner_color = (0, 200, 255)
                         print(
                             "EAR calibration complete:",
                             f"left={baseline['left']:.3f},",
