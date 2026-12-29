@@ -163,9 +163,9 @@ The following work is committed to `feature/thermal-camera`:
 - This status record and updated README.
 
 The GitHub feature branch has direct commits for these source and documentation
-changes. The most recent commit at the time of this consolidation is
-`eea1ededdf42b96dbc6d95868718e1427b971720`
-(`Add webcam-compatible pseudo-thermal demo with blank-frame rejection`).
+changes. The recent source and documentation changes are represented in the
+`feature/thermal-camera` branch history. The README and this status document
+were also committed to that branch during the 2026-12-29 consolidation.
 
 ## 7. Files intentionally not committed
 
