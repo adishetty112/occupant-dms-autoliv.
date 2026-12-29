@@ -21,15 +21,19 @@ An AI-powered automotive safety system for real-time occupant classification, dr
 This branch is a **research/demo prototype** for driver monitoring and basic
 occupant presence detection. It is not an automotive-qualified safety system.
 
-## Frozen normal-camera baseline
+See [docs/WORK_COMPLETED_STATUS.md](docs/WORK_COMPLETED_STATUS.md) for the
+consolidated inventory of repository modules, experiments, metrics, commits,
+local-only artifacts, and remaining hardware validation.
 
-This branch preserves the existing non-thermal RGB/webcam pipeline as the
-reference implementation. It uses the current OpenCV camera path, MediaPipe
-Face Mesh, FaceAttribNet ONNX, YOLOv8n COCO, and experimental rPPG components.
-Thermal-camera capture, thermal-specific models, and RGB/thermal sensor fusion
-are **not included**. Develop those later on a separate feature branch; do not
-replace or mix thermal logic into this baseline. The optional OV9281/850 nm
-near-infrared setup described in the Pi validation guide is NIR, not thermal.
+## Normal RGB pipeline and separate thermal development
+
+The normal RGB pipeline remains the detailed face/eye reference and is
+preserved separately on `baseline/normal-camera-v1`. This working branch
+also contains isolated thermal experiments under `src/thermal/` and
+`tools/run_mlx90640_*`. The MLX90640 55° target is a 32×24 temperature array,
+so its initial ML task is coarse person presence, not facial landmarks or
+drowsiness. See [docs/dual_camera_architecture.md](docs/dual_camera_architecture.md)
+and [docs/mlx90640_model.md](docs/mlx90640_model.md).
 
 ## Implemented in this branch
 
@@ -67,8 +71,24 @@ near-infrared setup described in the Pi validation guide is NIR, not thermal.
 - Alerts remain visible in the demo for a short active period and are logged
   to JSON.
 
-## Not implemented in this branch
+## Experimental thermal and webcam work
 
+- SF-TL54 ResNet18 thermal landmark prototype: 54 landmarks + face box;
+  augmented checkpoint performed better on the held-out SF-TL54 test set.
+- Separate webcam/RGB landmark fine-tuning using MediaPipe pseudo-labels.
+- Experimental EAR-based webcam closure monitor; not safety validated.
+- MLX90640 32×24 temperature-array capture and a coarse person-presence CNN
+  training/inference pipeline. It requires real sensor captures before weights
+  can be trained.
+
+Model weights and captured data are intentionally excluded from Git by
+`.gitignore`. See [the full work status](docs/WORK_COMPLETED_STATUS.md).
+
+## Not implemented / not validated
+
+- Actual MLX90640 trained weights (hardware data collection is pending).
+- Reliable eye-closure/drowsiness detection from the MLX90640.
+- Validated RGB + thermal fusion.
 - Adult-versus-child-versus-infant classification.
 - Infant-left-alone detection from live camera input.
 - Seatbelt detection or per-seat occupancy mapping.
@@ -101,6 +121,10 @@ occupant-dms-autoliv/
 ├── config/
 │   └── drowsiness.toml
 ├── docs/
+│   ├── WORK_COMPLETED_STATUS.md
+│   ├── dual_camera_architecture.md
+│   ├── mlx90640_model.md
+│   ├── normal_camera_baseline.md
 │   ├── detection_classes.md
 │   ├── pi_validation_and_dataset.md
 │   └── sunglasses_detection.md
@@ -110,7 +134,13 @@ occupant-dms-autoliv/
 │   ├── communication/safety_sender.py
 │   ├── driver/
 │   │   ├── driver_monitor.py
-│   │   └── face_attribute.py
+│   │   ├── temporal_conditions.py
+│   │   └── monitor_factory.py
+│   ├── thermal/
+│   │   ├── mlx90640_source.py
+│   │   ├── frame.py
+│   │   ├── preprocessing.py
+│   │   └── driver_monitor.py
 │   ├── occupant/occupant_detector.py
 │   ├── vitals/rppg.py
 │   ├── telemetry/csvlog.py
@@ -118,6 +148,15 @@ occupant-dms-autoliv/
 │   └── main.py
 ├── tests/
 ├── tools/
+│   ├── run_dms.py
+│   ├── run_mlx90640_capture.py
+│   ├── train_mlx90640_presence.py
+│   ├── run_mlx90640_presence.py
+│   ├── train_sftl_landmarks_aug.py
+│   ├── compare_sftl_checkpoints.py
+│   ├── train_webcam_rgb_adaptation.py
+│   ├── run_webcam_rgb_ear_monitor.py
+│   ├── run_thermal_webcam_demo.py
 │   ├── calibrate_ear.py
 │   ├── download_face_attribute_model.py
 │   ├── evaluate_driver_conditions.py
@@ -226,3 +265,35 @@ python tools/download_face_attribute_model.py
 ```
 
 See [the sunglasses detection and validation guide](docs/sunglasses_detection.md) for details and limitations.
+
+
+## MLX90640 quick start (Raspberry Pi)
+
+Enable I²C first, connect the sensor using its verified breakout pinout, and
+confirm its I²C address (normally 0x33):
+
+```bash
+sudo raspi-config
+i2cdetect -y 1
+python3 -m pip install -r requirements-mlx90640.txt
+python tools/run_mlx90640_capture.py --split train
+```
+
+Use `P` for person-present and `N` for no-person samples. Repeat in a separate
+validation session with `--split val`. Copy the captured
+`data/mlx90640_presence/` folder to a PyTorch machine, train with:
+
+```bash
+python tools/train_mlx90640_presence.py --epochs 30
+```
+
+Copy the generated local `models/mlx90640_presence_v1.pt` checkpoint back to
+the Pi and run:
+
+```bash
+python tools/run_mlx90640_presence.py
+```
+
+The MLX90640 model is not trained until real sensor samples have been
+collected. It currently targets coarse person presence only, not eye closure
+or drowsiness.
