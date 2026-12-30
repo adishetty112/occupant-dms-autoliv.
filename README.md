@@ -176,6 +176,8 @@ python -m src.demo_recorder
 
 Press **Q** to stop. The MP4 is saved under `demo/`.
 
+The live DMS preview includes clickable **NORMAL RGB**, **THERMAL**, and **BOTH** controls at the top. The thermal view initializes the MLX90640 when selected; if the sensor or its Raspberry Pi I²C dependencies are unavailable, the interface reports that status and the RGB monitoring pipeline continues. In **BOTH** mode, the RGB DMS view and raw 32×24 thermal temperature map are shown side by side. The MLX90640 view is a temperature visualization, not eye/yawn/drowsiness detection.
+
 ## Run Tests
 
 ```powershell
