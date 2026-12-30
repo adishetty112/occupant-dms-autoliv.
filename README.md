@@ -114,55 +114,37 @@ and required evaluation steps.
 
 A FastAPI backend and React dashboard are not included in the current branch.
 
-## Project Structure
+## Repository Structure
+
+See [docs/REPOSITORY_GUIDE.md](docs/REPOSITORY_GUIDE.md) for the directory map,
+branch responsibilities, local-only artifact policy, and safe contribution workflow.
 
 ```text
 occupant-dms-autoliv/
-├── config/
-│   └── drowsiness.toml
-├── docs/
-│   ├── WORK_COMPLETED_STATUS.md
-│   ├── dual_camera_architecture.md
-│   ├── mlx90640_model.md
-│   ├── normal_camera_baseline.md
-│   ├── detection_classes.md
-│   ├── pi_validation_and_dataset.md
-│   └── sunglasses_detection.md
-├── models/                         # downloaded model files (gitignored)
+├── .github/workflows/       # CI workflows
+├── config/                  # Runtime configuration
+├── data/                    # Local datasets (contents mostly gitignored)
+├── demo/                    # Local demo recordings (gitignored)
+├── docs/                    # Architecture, validation and project documentation
+├── logs/                    # Runtime logs (gitignored)
+├── models/                  # Downloaded/trained weights (gitignored)
+├── notebooks/               # Research notes and experiments
 ├── src/
-│   ├── alerts/alert_engine.py
-│   ├── communication/safety_sender.py
-│   ├── driver/
-│   │   ├── driver_monitor.py
-│   │   ├── temporal_conditions.py
-│   │   └── monitor_factory.py
-│   ├── thermal/
-│   │   ├── mlx90640_source.py
-│   │   ├── frame.py
-│   │   ├── preprocessing.py
-│   │   └── driver_monitor.py
-│   ├── occupant/occupant_detector.py
-│   ├── vitals/rppg.py
-│   ├── telemetry/csvlog.py
-│   ├── demo_recorder.py
-│   └── main.py
-├── tests/
-├── tools/
-│   ├── run_dms.py
-│   ├── run_mlx90640_capture.py
-│   ├── train_mlx90640_presence.py
-│   ├── run_mlx90640_presence.py
-│   ├── train_sftl_landmarks_aug.py
-│   ├── compare_sftl_checkpoints.py
-│   ├── train_webcam_rgb_adaptation.py
-│   ├── run_webcam_rgb_ear_monitor.py
-│   ├── run_thermal_webcam_demo.py
-│   ├── calibrate_ear.py
-│   ├── download_face_attribute_model.py
-│   ├── evaluate_driver_conditions.py
-│   └── evaluate_sunglasses_video.py
-├── yolov8n.pt
-├── requirements.txt
+│   ├── alerts/              # Alert rules and escalation
+│   ├── communication/       # Optional safety-board communication
+│   ├── driver/              # RGB driver monitoring and temporal logic
+│   ├── occupant/            # Visible occupant detection
+│   ├── telemetry/           # CSV telemetry logging
+│   ├── thermal/             # Thermal sensor and inference interfaces
+│   ├── vitals/              # Experimental rPPG estimates
+│   ├── demo_recorder.py     # Camera recording entry point
+│   └── main.py              # Main application entry point
+├── tests/                   # Automated tests
+├── tools/                   # Capture, training, evaluation and runtime utilities
+├── requirements.txt         # Development dependencies
+├── requirements-pi.txt      # Raspberry Pi dependencies
+├── requirements-mlx90640.txt# MLX90640-specific dependencies
+├── THIRD_PARTY_NOTICES.md   # Third-party notices
 └── README.md
 ```
 
