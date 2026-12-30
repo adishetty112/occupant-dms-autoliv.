@@ -114,37 +114,48 @@ A FastAPI backend and React dashboard are not included in the current branch.
 
 ## Repository Structure
 
-See [docs/REPOSITORY_GUIDE.md](docs/REPOSITORY_GUIDE.md) for the directory map,
-branch responsibilities, local-only artifact policy, and safe contribution workflow.
+The complete demo has one canonical launcher: `python run_dms.py`.
+See [docs/REPOSITORY_GUIDE.md](docs/REPOSITORY_GUIDE.md) for responsibilities
+and preservation rules, and [tools/README.md](tools/README.md) for the
+developer-tool index.
 
 ```text
 occupant-dms-autoliv/
-├── .github/workflows/       # CI workflows
-├── config/                  # Runtime configuration
-├── data/                    # Local datasets (contents mostly gitignored)
-├── demo/                    # Local demo recordings (gitignored)
-├── docs/                    # Architecture, validation and project documentation
-├── logs/                    # Runtime logs (gitignored)
-├── models/                  # Downloaded/trained weights (gitignored)
-├── notebooks/               # Research notes and experiments
+├── run_dms.py                    # Canonical full DMS launcher
+├── yolov8n.pt                    # YOLOv8n weights used by the RGB pipeline
+├── .github/workflows/            # Automated checks
+├── config/                       # Driver and thermal runtime settings
+├── data/                         # Local datasets (mostly gitignored)
+├── demo/                         # Generated demo recordings (gitignored)
+├── docs/                         # Architecture, setup, validation and status
+├── logs/                         # Generated runtime logs (gitignored)
+├── models/                       # Downloaded/trained weights (gitignored)
+├── notebooks/                    # Research notes
 ├── src/
-│   ├── alerts/              # Alert rules and escalation
-│   ├── communication/       # Optional safety-board communication
-│   ├── driver/              # RGB driver monitoring and temporal logic
-│   ├── occupant/            # Visible occupant detection
-│   ├── telemetry/           # CSV telemetry logging
-│   ├── thermal/             # Thermal sensor and inference interfaces
-│   ├── vitals/              # Experimental rPPG estimates
-│   ├── demo_recorder.py     # Camera recording entry point
-│   └── main.py              # Main application entry point
-├── tests/                   # Automated tests
-├── tools/                   # Capture, training, evaluation and runtime utilities
-├── requirements.txt         # Development dependencies
-├── requirements-pi.txt      # Raspberry Pi dependencies
-├── requirements-mlx90640.txt # MLX90640-specific dependencies
-├── THIRD_PARTY_NOTICES.md   # Third-party notices
+│   ├── alerts/                   # Alert rules and escalation
+│   ├── communication/            # Optional safety-board output
+│   ├── driver/                   # RGB face, eye and head-pose monitoring
+│   ├── fusion/                   # RGB + thermal status coordination
+│   ├── occupant/                 # Visible person/pet detection
+│   ├── telemetry/                # Structured telemetry logging
+│   ├── thermal/                  # MLX90640 and thermal interfaces
+│   ├── ui/                       # Shared RGB / THERMAL / BOTH preview
+│   ├── vitals/                   # Experimental rPPG estimates
+│   ├── demo_recorder.py          # Full demo orchestration used by run_dms.py
+│   └── main.py                   # Minimal RGB/telemetry entry point
+├── tests/                        # Unit and contract tests
+├── tools/                        # Capture, calibration, evaluation and research
+│   └── README.md                 # Tool index and safe run commands
+├── requirements.txt              # Existing development dependency set
+├── requirements-pi.txt           # Optional Raspberry Pi serial dependency
+├── requirements-mlx90640.txt     # Optional MLX90640 dependencies
+├── THIRD_PARTY_NOTICES.md        # Third-party notices
 └── README.md
 ```
+
+Downloaded models, local datasets, recordings and generated logs are intentionally
+kept out of normal source commits. Some folders appear only after setup or the
+first run because their contents are local and gitignored.
 
 ## Installation (Windows)
 
