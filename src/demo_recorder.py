@@ -9,6 +9,7 @@ from occupant.occupant_detector import OccupantDetector
 from driver.driver_monitor      import DriverMonitor
 from vitals.rppg                import RPPGMonitor
 from alerts.alert_engine        import AlertEngine
+from thermal.mlx90640_source import MLX90640Source
 
 # --- Config ---
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +24,89 @@ CAMERA_WIDTH = 1280
 CAMERA_HEIGHT = 720
 FPS = 30
 RECORD = True   # set False to just view without saving
+
+# Camera selector state. The RGB DMS pipeline remains active in every view mode.
+CAMERA_VIEW = {"mode": "rgb", "thermal_source": None, "thermal_attempted": False,
+               "thermal_error": None, "thermal_frame": None, "last_thermal_read": 0.0}
+THERMAL_POLL_SECONDS = 0.5
+
+
+def _camera_view_click(event, x, y, flags, userdata):
+    """Switch the live preview using the on-screen RGB / Thermal / Both buttons."""
+    if event != cv2.EVENT_LBUTTONDOWN or y < 52 or y > 104:
+        return
+    modes = [("rgb", 12, 142), ("thermal", 154, 302), ("both", 314, 442)]
+    for mode, left, right in modes:
+        if left <= x <= right:
+            CAMERA_VIEW["mode"] = mode
+            if mode != "rgb" and CAMERA_VIEW["thermal_source"] is None:
+                CAMERA_VIEW["thermal_attempted"] = False
+            return
+
+
+def _draw_camera_selector(frame):
+    """Draw clickable mode controls in the DMS preview window."""
+    labels = [("rgb", "NORMAL RGB"), ("thermal", "THERMAL"), ("both", "BOTH")]
+    bounds = [(12, 142), (154, 302), (314, 442)]
+    y1, y2 = 58, 98
+    for (mode, label), (x1, x2) in zip(labels, bounds):
+        active = CAMERA_VIEW["mode"] == mode
+        fill = (35, 105, 55) if active else (45, 45, 55)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), fill, -1)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), C_GREEN if active else C_GRAY, 2)
+        cv2.putText(frame, label, (x1 + 10, y1 + 26),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.48, C_WHITE, 1, cv2.LINE_AA)
+    return frame
+
+
+def _thermal_preview(thermal_frame, width, height, error=None):
+    """Render the raw 24x32 temperature array as a display-only heat map."""
+    panel = np.zeros((height, width, 3), dtype=np.uint8)
+    if thermal_frame is None:
+        message = error or "THERMAL SENSOR NOT CONNECTED"
+        cv2.putText(panel, message[:58], (24, max(42, height // 2)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.65, C_ORANGE, 2, cv2.LINE_AA)
+        cv2.putText(panel, "MLX90640 status: unavailable", (24, max(76, height // 2 + 34)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.48, C_WHITE, 1, cv2.LINE_AA)
+        return panel
+    low = float(np.min(thermal_frame))
+    high = float(np.max(thermal_frame))
+    span = max(high - low, 0.1)
+    normalized = np.clip((thermal_frame - low) * (255.0 / span), 0, 255).astype(np.uint8)
+    colored = cv2.applyColorMap(normalized, cv2.COLORMAP_INFERNO)
+    panel = cv2.resize(colored, (width, height), interpolation=cv2.INTER_NEAREST)
+    cv2.putText(panel, f"THERMAL ARRAY  |  MIN {low:.1f} C  MAX {high:.1f} C",
+                (16, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.55, C_WHITE, 2, cv2.LINE_AA)
+    cv2.putText(panel, "32 x 24 raw temperature map - not facial/drowsiness detection",
+                (16, height - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.40, C_WHITE, 1, cv2.LINE_AA)
+    return panel
+
+
+def _update_thermal_input():
+    """Initialize/read MLX90640 only when the user selects a thermal view."""
+    if CAMERA_VIEW["mode"] == "rgb":
+        return
+    if not CAMERA_VIEW["thermal_attempted"]:
+        CAMERA_VIEW["thermal_attempted"] = True
+        try:
+            CAMERA_VIEW["thermal_source"] = MLX90640Source(refresh_hz=2)
+            CAMERA_VIEW["thermal_error"] = None
+            print("[Demo] MLX90640 thermal sensor connected.")
+        except Exception as exc:
+            CAMERA_VIEW["thermal_source"] = None
+            CAMERA_VIEW["thermal_error"] = str(exc)
+            print(f"[Demo] Thermal sensor unavailable: {exc}")
+    source = CAMERA_VIEW["thermal_source"]
+    now = time.monotonic()
+    if source is not None and now - CAMERA_VIEW["last_thermal_read"] >= THERMAL_POLL_SECONDS:
+        try:
+            CAMERA_VIEW["thermal_frame"] = source.read()
+            CAMERA_VIEW["thermal_error"] = None
+            CAMERA_VIEW["last_thermal_read"] = now
+        except Exception as exc:
+            CAMERA_VIEW["thermal_frame"] = None
+            CAMERA_VIEW["thermal_error"] = str(exc)
+            print(f"[Demo] Thermal read failed: {exc}")
 
 # --- Colors ---
 C_GREEN  = (0, 255, 140)
@@ -313,6 +397,7 @@ def run_demo():
     # Full-screen resizable window
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
     cv2.setWindowProperty(WINDOW_NAME, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+    cv2.setMouseCallback(WINDOW_NAME, _camera_view_click)
 
     # Video writer
     writer = None
@@ -406,7 +491,24 @@ def run_demo():
         if writer:
             writer.write(frame)
 
-        cv2.imshow(WINDOW_NAME, frame)
+        _update_thermal_input()
+        mode = CAMERA_VIEW["mode"]
+        if mode == "thermal":
+            shown = _thermal_preview(
+                CAMERA_VIEW["thermal_frame"], fw, fh, CAMERA_VIEW["thermal_error"]
+            )
+        elif mode == "both":
+            half_w = max(1, fw // 2)
+            rgb_panel = cv2.resize(frame, (half_w, fh), interpolation=cv2.INTER_AREA)
+            thermal_panel = _thermal_preview(
+                CAMERA_VIEW["thermal_frame"], fw - half_w, fh, CAMERA_VIEW["thermal_error"]
+            )
+            shown = np.hstack((rgb_panel, thermal_panel))
+            cv2.line(shown, (half_w, 0), (half_w, fh), C_WHITE, 2)
+        else:
+            shown = frame.copy()
+        shown = _draw_camera_selector(shown)
+        cv2.imshow(WINDOW_NAME, shown)
         if cv2.waitKey(1) & 0xFF == ord('q'):
             break
 
@@ -414,6 +516,12 @@ def run_demo():
     if writer:
         writer.release()
         print(f"[Demo] Saved to {out_path}")
+    thermal_source = CAMERA_VIEW.get("thermal_source")
+    if thermal_source is not None:
+        thermal_source.close()
+    CAMERA_VIEW.update({"mode": "rgb", "thermal_source": None,
+                        "thermal_attempted": False, "thermal_error": None,
+                        "thermal_frame": None, "last_thermal_read": 0.0})
     cv2.destroyAllWindows()
 
 
