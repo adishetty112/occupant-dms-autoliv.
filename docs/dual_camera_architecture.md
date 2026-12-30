@@ -110,6 +110,17 @@ system. Validate camera placement, sensor timing, dropped frames, changing
 cabin temperature, sunlight, reflections, seat positions and multiple people.
 
 
+## DMS interface camera selector
+
+The existing OpenCV DMS preview in `src/demo_recorder.py` provides clickable
+`NORMAL RGB`, `THERMAL`, and `BOTH` controls. The RGB driver-monitoring pipeline
+continues to run in all three display modes. Thermal initialization is lazy:
+it is attempted only when the user selects `THERMAL` or `BOTH`. In `BOTH` mode,
+the RGB DMS preview and raw MLX90640 temperature map are displayed side by
+side. If the sensor is missing or unavailable, the thermal panel shows the
+error while RGB monitoring continues. The thermal panel is a raw 32×24
+visualization; it does not claim to detect drowsiness, eyes, or yawning.
+
 ## Dual-camera runtime integration
 
 The integration branch `feature/dual-camera-fusion` runs the existing RGB
