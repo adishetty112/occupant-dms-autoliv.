@@ -108,3 +108,35 @@ only fuse their outputs after independent validation on the installed hardware.
 This repository is a research prototype, not an automotive-qualified safety
 system. Validate camera placement, sensor timing, dropped frames, changing
 cabin temperature, sunlight, reflections, seat positions and multiple people.
+
+
+## Dual-camera runtime integration
+
+The integration branch `feature/dual-camera-fusion` runs the existing RGB
+`DriverMonitor` continuously and can poll the MLX90640 channel alongside it.
+The thermal channel is opt-in in `config/drowsiness.toml`:
+
+```toml
+[thermal]
+enabled = false
+refresh_hz = 2
+poll_seconds = 0.5
+```
+
+Keep `enabled = false` while only the RGB camera is installed. After the
+MLX90640 is wired and its dependencies are installed, set it to `true`.
+If the sensor cannot initialize or later fails, RGB monitoring continues and
+the latest state reports the thermal channel as unavailable/error.
+
+The current integration reports thermal sensor health, frame age, and measured
+temperature range. It deliberately reports `thermal_presence_status =
+"unclassified"`: the repository does not yet contain a trained, validated
+MLX90640 presence checkpoint or collected dataset. Raw temperature values are
+not treated as proof that a person is present. The RGB monitor remains the
+source of eye, yawn, head-pose, and phone-related states.
+
+This is an acquisition/integration scaffold, not completed sensor fusion.
+Before enabling a thermal presence decision, collect the sensor dataset in the
+final mounting position, train and validate the presence model on separate
+sessions, then add confidence-aware fusion tests. Do not merge this branch
+into `main` until the integration tests and hardware validation pass.
