@@ -21,6 +21,7 @@ class DualCameraMonitor:
         self.thermal_source = thermal_source
         self.thermal_poll_seconds = max(float(thermal_poll_seconds), 0.1)
         self._last_thermal_poll = 0.0
+        self._last_thermal_read: float | None = None
         self._thermal_stats: dict[str, Any] = {
             "thermal_sensor_status": "not_configured",
             "thermal_presence_status": "not_available",
@@ -37,6 +38,7 @@ class DualCameraMonitor:
         self._last_thermal_poll = now
         try:
             frame = self.thermal_source.read()
+            self._last_thermal_read = now
             self._thermal_stats = {
                 "thermal_sensor_status": "available",
                 # Raw temperatures are not a person-presence classification.
@@ -46,6 +48,7 @@ class DualCameraMonitor:
                 "thermal_frame_age_seconds": 0.0,
             }
         except Exception as exc:
+            self._last_thermal_read = None
             self._thermal_stats = {
                 "thermal_sensor_status": "error",
                 "thermal_presence_status": "unavailable",
@@ -59,6 +62,10 @@ class DualCameraMonitor:
         annotated, rgb_info = self.rgb_monitor.analyze(rgb_frame, draw=draw)
         now = time.monotonic()
         self._poll_thermal(now)
+        if self._last_thermal_read is not None:
+            self._thermal_stats["thermal_frame_age_seconds"] = round(
+                max(0.0, now - self._last_thermal_read), 3
+            )
         combined = dict(rgb_info)
         combined.update(self._thermal_stats)
         combined["fusion_mode"] = (
