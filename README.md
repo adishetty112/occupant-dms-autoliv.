@@ -5,10 +5,8 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11-blue?style=flat-square&logo=python)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-green?style=flat-square&logo=fastapi)](https://fastapi.tiangolo.com)
-[![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react)](https://react.dev)
 [![YOLOv8](https://img.shields.io/badge/YOLOv8-Ultralytics-purple?style=flat-square)](https://ultralytics.com)
 [![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10-orange?style=flat-square)](https://mediapipe.dev)
-[![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
 An AI-powered automotive safety system for real-time occupant classification, driver behaviour monitoring, and contactless vital signs detection.
 
@@ -143,7 +141,7 @@ occupant-dms-autoliv/
 ├── tools/                   # Capture, training, evaluation and runtime utilities
 ├── requirements.txt         # Development dependencies
 ├── requirements-pi.txt      # Raspberry Pi dependencies
-├── requirements-mlx90640.txt# MLX90640-specific dependencies
+├── requirements-mlx90640.txt # MLX90640-specific dependencies
 ├── THIRD_PARTY_NOTICES.md   # Third-party notices
 └── README.md
 ```
