@@ -162,21 +162,29 @@ python tools/download_face_attribute_model.py
 The FaceAttribNet ONNX weights are downloaded separately and checksum-verified.
 Do not commit the downloaded model file to Git.
 
-## Run the Demo Recorder
+## Run the Complete DMS (single entry point)
 
-Open Camo Studio first and confirm its live preview is visible. The current
-branch defaults to camera index 1 at 1280x720, but the index can be changed
-without editing code.
+Open Camo Studio first and confirm its live preview is visible. From the
+repository root, activate the Python 3.11 environment and run:
 
 ```powershell
 $env:DMS_CAMERA_INDEX = "1"
-$env:PYTHONPATH = "$PWD\src"
-python -m src.demo_recorder
+python run_dms.py
 ```
 
-Press **Q** to stop. The MP4 is saved under `demo/`.
+This single command starts the complete demo together: RGB driver monitoring,
+occupant detection, rPPG estimates, alerts, recording, and the shared camera
+preview selector. No separate terminal or Python process is needed for the
+thermal preview.
 
-The live DMS preview includes clickable **NORMAL RGB**, **THERMAL**, and **BOTH** controls at the top. The thermal view initializes the MLX90640 when selected; if the sensor or its Raspberry Pi I²C dependencies are unavailable, the interface reports that status and the RGB monitoring pipeline continues. In **BOTH** mode, the RGB DMS view and raw 32×24 thermal temperature map are shown side by side. The MLX90640 view is a temperature visualization, not eye/yawn/drowsiness detection.
+Click **NORMAL RGB**, **THERMAL**, or **BOTH** at the top of the preview.
+In **BOTH** mode, the RGB DMS view and raw 32×24 MLX90640 temperature map are
+shown side by side. RGB analysis continues in every preview mode. The thermal
+view initializes the MLX90640 only when selected; if the sensor or its
+Raspberry Pi I²C dependencies are unavailable, an error is shown and RGB
+monitoring continues. The thermal map is a temperature visualization, not
+eye/yawn/drowsiness detection or validated RGB/thermal fusion. Press **Q** to
+stop. The MP4 is saved under `demo/`.
 
 ## Run Tests
 
