@@ -18,6 +18,8 @@ tracked project contains the following major areas:
 - `src/alerts/`: driver, vital and occupant alert processing.
 - `src/communication/`: optional safety-board sender; output is disabled by
   default in the configuration.
+- `src/fusion/`: RGB + thermal status coordination; no validated model-level fusion.
+- `src/ui/`: shared NORMAL RGB / THERMAL / BOTH preview selector.
 - `src/thermal/`: thermal frame contracts, fixed-range preprocessing,
   single-channel UVC adapter, legacy ONNX driver-model interface, and the
   new MLX90640 I²C temperature-array source.
@@ -147,25 +149,21 @@ The Raspberry Pi Global Shutter RGB camera remains the primary detailed eye
 and face sensor. Do not use the old five-output thermal ONNX interface as if
 it were compatible with the MLX90640 CNN.
 
-## 6. What has been committed to GitHub
+## 6. Branch and integration state
 
-The earlier thermal work is preserved on `feature/thermal-camera`. The integrated RGB demo and optional thermal preview are present on `feature/dual-camera-fusion`. This organization branch is based on that integration branch:
+- `main` remains the default branch.
+- `baseline/normal-camera-v1` remains the preserved normal-camera reference.
+- `feature/thermal-camera` retains the earlier thermal development line.
+- `feature/dual-camera-fusion` contains the integrated RGB demo launcher and
+  optional MLX90640 preview selector. The thermal pane is an acquisition and
+  visualization path; validated RGB/thermal inference fusion is not present.
+- `chore/project-structure-cleanup` is based on
+  `feature/dual-camera-fusion` and is limited to repository navigation,
+  documentation consistency and making the legacy launcher delegate to the
+  single root launcher.
 
-- Normal RGB driver monitoring temporal improvements and baseline record.
-- Thermal input contracts, preprocessing, OpenCV source, ONNX adapter,
-  thermal monitor, configuration, launcher, CI and tests.
-- SF-TL54 augmentation, checkpoint comparison, visual audit, ONNX export
-  and PyTorch/ONNX inference runners.
-- Webcam pseudo-label capture, separate RGB adaptation trainer, experimental
-  EAR monitor and pseudo-thermal webcam demonstration.
-- MLX90640 I²C acquisition, preview/data capture, presence CNN, trainer,
-  runtime, requirements, tests and architecture documentation.
-- This status record and updated README.
-
-The GitHub feature branch has direct commits for these source and documentation
-changes. The recent source and documentation changes are represented in the
-`feature/thermal-camera` branch history. The README and this status document
-were also committed to that branch during the 2026-12-29 consolidation.
+The organization changes do not alter driver thresholds, detection logic,
+model weights, camera acquisition settings or thermal sensor behavior.
 
 ## 7. Files intentionally not committed
 
