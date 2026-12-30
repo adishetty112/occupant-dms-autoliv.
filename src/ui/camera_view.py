@@ -1,11 +1,13 @@
 """Shared RGB / MLX90640 preview selector for the DMS applications.
 
-The RGB monitor is always run by the caller. This module controls presentation
-only: NORMAL RGB, THERMAL, or BOTH. MLX90640 access is lazy so RGB-only
-machines do not need Raspberry Pi I2C packages.
+RGB analysis is always run by the caller. This module only controls display:
+NORMAL RGB, THERMAL, or BOTH. Sensor initialization and reads run in a
+background worker so a slow I2C read cannot block the RGB monitoring loop.
 """
 from __future__ import annotations
 
+import threading
+import time
 from typing import Callable
 
 import cv2
@@ -36,6 +38,9 @@ class CameraViewSelector:
         self.thermal_error: str | None = None
         self.thermal_frame: np.ndarray | None = None
         self.last_thermal_read = 0.0
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._worker: threading.Thread | None = None
 
     def on_mouse(self, event: int, x: int, y: int, flags: int, userdata: object) -> None:
         """OpenCV callback for the three preview buttons."""
@@ -44,46 +49,73 @@ class CameraViewSelector:
             return
         for mode, _label, left, right in self.MODES:
             if left <= x <= right:
-                self.mode = mode
-                if mode != "rgb" and self.thermal_source is None:
-                    self.thermal_attempted = False
+                self.set_mode(mode)
                 return
 
     def set_mode(self, mode: str) -> None:
         if mode not in {"rgb", "thermal", "both"}:
             raise ValueError("mode must be 'rgb', 'thermal', or 'both'")
         self.mode = mode
-        if mode != "rgb" and self.thermal_source is None:
+        if mode != "rgb" and self._worker is None:
             self.thermal_attempted = False
+
+    def _start_worker(self) -> None:
+        if self._worker is not None and self._worker.is_alive():
+            return
+        self._stop.clear()
+        self._worker = threading.Thread(
+            target=self._thermal_worker,
+            name="mlx90640-preview",
+            daemon=True,
+        )
+        self._worker.start()
+
+    def _thermal_worker(self) -> None:
+        source = None
+        try:
+            source = self.thermal_factory()
+            with self._lock:
+                self.thermal_source = source
+                self.thermal_error = None
+            while not self._stop.is_set():
+                try:
+                    frame = np.asarray(source.read(), dtype=np.float32)
+                    if frame.shape != (24, 32) or not np.isfinite(frame).all():
+                        raise RuntimeError("MLX90640 returned an invalid 24x32 frame")
+                    with self._lock:
+                        self.thermal_frame = frame.copy()
+                        self.thermal_error = None
+                        self.last_thermal_read = time.monotonic()
+                except Exception as exc:
+                    with self._lock:
+                        self.thermal_frame = None
+                        self.thermal_error = str(exc)
+                self._stop.wait(self.poll_seconds)
+        except Exception as exc:
+            with self._lock:
+                self.thermal_error = str(exc)
+                self.thermal_frame = None
+        finally:
+            if source is not None and self._stop.is_set():
+                close = getattr(source, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:
+                        pass
 
     def _update_thermal(self) -> None:
         if self.mode == "rgb":
             return
         if not self.thermal_attempted:
             self.thermal_attempted = True
-            try:
-                self.thermal_source = self.thermal_factory()
-                self.thermal_error = None
-            except Exception as exc:
-                self.thermal_source = None
-                self.thermal_error = str(exc)
-
-        if self.thermal_source is None:
-            return
-        import time
-        now = time.monotonic()
-        if now - self.last_thermal_read < self.poll_seconds:
-            return
-        try:
-            frame = np.asarray(self.thermal_source.read(), dtype=np.float32)
-            if frame.shape != (24, 32) or not np.isfinite(frame).all():
-                raise RuntimeError("MLX90640 returned an invalid 24x32 frame")
-            self.thermal_frame = frame.copy()
-            self.thermal_error = None
-            self.last_thermal_read = now
-        except Exception as exc:
-            self.thermal_frame = None
-            self.thermal_error = str(exc)
+            self._start_worker()
+        elif self._worker is not None and not self._worker.is_alive():
+            # Allow a later click to retry after an initialization failure.
+            with self._lock:
+                failed = self.thermal_source is None and self.thermal_error is not None
+            if failed:
+                self.thermal_attempted = False
 
     @staticmethod
     def _thermal_panel(frame: np.ndarray | None, width: int, height: int,
@@ -126,17 +158,20 @@ class CameraViewSelector:
     def render(self, rgb_frame: np.ndarray) -> np.ndarray:
         """Return the selected preview; caller must run RGB analysis first."""
         self._update_thermal()
+        with self._lock:
+            thermal_frame = (self.thermal_frame.copy()
+                             if self.thermal_frame is not None else None)
+            thermal_error = self.thermal_error
         height, width = rgb_frame.shape[:2]
         if self.mode == "thermal":
-            shown = self._thermal_panel(self.thermal_frame, width, height,
-                                        self.thermal_error)
+            shown = self._thermal_panel(thermal_frame, width, height, thermal_error)
         elif self.mode == "both":
             left_width = max(1, width // 2)
             right_width = max(1, width - left_width)
             rgb_panel = cv2.resize(rgb_frame, (left_width, height),
                                    interpolation=cv2.INTER_AREA)
             thermal_panel = self._thermal_panel(
-                self.thermal_frame, right_width, height, self.thermal_error
+                thermal_frame, right_width, height, thermal_error
             )
             shown = np.hstack((rgb_panel, thermal_panel))
             cv2.line(shown, (left_width, 0), (left_width, height), (255, 255, 255), 2)
@@ -145,24 +180,33 @@ class CameraViewSelector:
         return self._draw_controls(shown)
 
     def status(self) -> dict:
+        with self._lock:
+            frame = self.thermal_frame.copy() if self.thermal_frame is not None else None
+            error = self.thermal_error
         info = {
             "camera_view_mode": self.mode,
-            "thermal_sensor_status": "available" if self.thermal_frame is not None
-                                     else ("error" if self.thermal_error else
+            "thermal_sensor_status": "available" if frame is not None
+                                     else ("error" if error else
                                            ("not_connected" if self.mode == "rgb"
                                             else "initializing")),
             "thermal_presence_status": "unclassified",
         }
-        if self.thermal_frame is not None:
-            info["thermal_min_c"] = round(float(np.min(self.thermal_frame)), 2)
-            info["thermal_max_c"] = round(float(np.max(self.thermal_frame)), 2)
-        elif self.thermal_error:
-            info["thermal_error"] = self.thermal_error
+        if frame is not None:
+            info["thermal_min_c"] = round(float(np.min(frame)), 2)
+            info["thermal_max_c"] = round(float(np.max(frame)), 2)
+        elif error:
+            info["thermal_error"] = error
         return info
 
     def close(self) -> None:
-        if self.thermal_source is not None:
-            close = getattr(self.thermal_source, "close", None)
+        self._stop.set()
+        worker = self._worker
+        if worker is not None and worker.is_alive():
+            worker.join(timeout=2.0)
+        with self._lock:
+            source = self.thermal_source
+            self.thermal_source = None
+        if source is not None and not worker:
+            close = getattr(source, "close", None)
             if callable(close):
                 close()
-            self.thermal_source = None
