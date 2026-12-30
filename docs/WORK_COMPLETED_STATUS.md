@@ -1,9 +1,10 @@
 # Repository Work Summary and Current Status
 
-Last consolidated: 2026-12-29
-Working branch: `feature/thermal-camera`
+Last consolidated: 2026-12-30
+Organization branch: `chore/project-structure-cleanup`
+Integration source branch: `feature/dual-camera-fusion`
 Normal-camera reference branch: `baseline/normal-camera-v1`
-Default branch: `main` (kept separate; this work was committed to the feature branch)
+Default branch: `main`
 
 ## 1. What is in the VS Code project / repository
 
@@ -47,8 +48,7 @@ It includes:
 - Experimental rPPG pulse and breathing estimates.
 - Alert handling and optional serial safety output.
 
-The demo recorder reads `DMS_CAMERA_INDEX` and
-`DMS_CAMERA_BACKEND` and writes timestamped MP4 files under `demo/`.
+The complete application is launched from the repository root with `python run_dms.py`. The root launcher delegates to `src/demo_recorder.py`, which starts the RGB driver monitor, occupant detector, rPPG estimates, alerts, recording and shared preview selector. The recorder reads `DMS_CAMERA_INDEX` and `DMS_CAMERA_BACKEND` and writes timestamped MP4 files under `demo/`.
 Camo Studio can be used as a virtual camera source, but the latest observed
 Camo index-0 attempt returned blank frames. Camo-to-Python capture is therefore
 not marked verified. A live camera index must be confirmed by visible frames,
@@ -149,7 +149,7 @@ it were compatible with the MLX90640 CNN.
 
 ## 6. What has been committed to GitHub
 
-The following work is committed to `feature/thermal-camera`:
+The earlier thermal work is preserved on `feature/thermal-camera`. The integrated RGB demo and optional thermal preview are present on `feature/dual-camera-fusion`. This organization branch is based on that integration branch:
 
 - Normal RGB driver monitoring temporal improvements and baseline record.
 - Thermal input contracts, preprocessing, OpenCV source, ONNX adapter,
