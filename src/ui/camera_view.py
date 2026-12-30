@@ -55,8 +55,12 @@ class CameraViewSelector:
     def set_mode(self, mode: str) -> None:
         if mode not in {"rgb", "thermal", "both"}:
             raise ValueError("mode must be 'rgb', 'thermal', or 'both'")
+        previous_mode = self.mode
         self.mode = mode
-        if mode != "rgb" and self._worker is None:
+        if (mode != "rgb" and previous_mode == "rgb"
+                and self._worker is not None and not self._worker.is_alive()
+                and self.thermal_source is None):
+            # Retry only after the operator leaves and re-enters thermal mode.
             self.thermal_attempted = False
 
     def _start_worker(self) -> None:
@@ -110,12 +114,6 @@ class CameraViewSelector:
         if not self.thermal_attempted:
             self.thermal_attempted = True
             self._start_worker()
-        elif self._worker is not None and not self._worker.is_alive():
-            # Allow a later click to retry after an initialization failure.
-            with self._lock:
-                failed = self.thermal_source is None and self.thermal_error is not None
-            if failed:
-                self.thermal_attempted = False
 
     @staticmethod
     def _thermal_panel(frame: np.ndarray | None, width: int, height: int,
