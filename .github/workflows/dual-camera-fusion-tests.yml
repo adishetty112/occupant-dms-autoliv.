@@ -28,7 +28,7 @@ jobs:
 
       - name: Compile integration modules
         run: |
-          python -m py_compile src/main.py src/demo_recorder.py src/fusion/dual_camera_monitor.py src/thermal/mlx90640_source.py src/ui/camera_view.py
+          python -m py_compile run_dms.py src/main.py src/demo_recorder.py src/fusion/dual_camera_monitor.py src/thermal/mlx90640_source.py src/ui/camera_view.py
 
       - name: Run dual-camera integration tests
         run: |
