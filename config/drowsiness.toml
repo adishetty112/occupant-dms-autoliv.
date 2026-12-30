@@ -1,18 +1,50 @@
 [drowsiness]
-# Provisional values. Replace ear_closed after running tools/calibrate_ear.py on
-# labelled OV9281 recordings from at least 2–3 drivers.
+# Sleeping: both eyes must be confidently closed and remain closed for 3 seconds.
 ear_closed = 0.22
-ear_consecutive_frames = 20
-perclos_window_frames = 90
-perclos_threshold = 0.80
-yaw_threshold_degrees = 20.0
+ear_open = 0.28
+sleep_closed_seconds = 3.0
+sleep_max_observation_gap_seconds = 0.75
+
+# Drowsiness: faster rolling eye-closure ratio. This shorter window is a
+# responsive prototype proxy, not a clinically validated PERCLOS standard.
+perclos_window_seconds = 10.0
+perclos_min_coverage_seconds = 6.0
+perclos_max_sample_gap_seconds = 1.0
+perclos_threshold = 0.25
+drowsy_confirm_seconds = 0.5
+drowsy_recovery_seconds = 0.4
+drowsy_eye_closed_probability = 0.45
+drowsy_eye_open_probability = 0.60
+drowsy_ear_closed = 0.25
+drowsy_ear_open = 0.30
+
+# Distraction: shorter smoothing and transition confirmation for faster
+# response to sustained yaw and pitch changes.
+yaw_calibration_frames = 45
+head_turn_enter_degrees = 25.0
+head_turn_exit_degrees = 15.0
+head_turn_persist_seconds = 0.5
+head_turn_clear_seconds = 0.25
+head_turn_history_size = 3
+head_pitch_enter_degrees = 20.0
+head_pitch_exit_degrees = 12.0
 
 [vision]
-# A face may still be found when dark glasses obscure the eye region. Mark the
-# vision channel unavailable after this many consecutive unreliable eye frames.
-occlusion_frames = 30
-min_eye_width_fraction = 0.035
-min_eye_roi_stddev = 4.5
+# FaceAttribNet runs on the MediaPipe full-face crop. The ONNX file is downloaded
+# separately and SHA-256 verified by tools/download_face_attribute_model.py.
+attribute_model_path = "models/face_attrib_net.onnx"
+attribute_inference_interval_frames = 3
+attribute_cpu_threads = 2
+# FaceAttribNet provides independent left/right eye-open probabilities.
+eye_closed_probability = 0.20
+eye_open_probability = 0.50
+
+# Temporal hysteresis for model sunglasses probability.
+sunglasses_enter_threshold = 0.65
+sunglasses_exit_threshold = 0.30
+sunglasses_enter_predictions = 2
+sunglasses_exit_predictions = 2
+sunglasses_history_size = 3
 
 [output]
 # NDJSON (one JSON object plus newline) is sent at 10 Hz for STM32 integration.
@@ -22,3 +54,10 @@ transport = "serial"
 port = "/dev/serial0"
 baudrate = 115200
 period_ms = 100
+
+[thermal]
+# Optional MLX90640 channel. Keep disabled until the sensor is installed.
+# Enable with true after wiring I2C and installing requirements-mlx90640.txt.
+enabled = false
+refresh_hz = 2
+poll_seconds = 0.5

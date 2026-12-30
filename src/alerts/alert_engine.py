@@ -78,6 +78,7 @@ class AlertEngine:
         self.log_path      = Path(log_path) if log_path is not None else DEFAULT_LOG_PATH
         self.alert_history = []
         self.last_alerts   = {}   # cooldown tracker
+        self.current_driver_state = "alert"
         self.COOLDOWN_SEC  = 5    # don't repeat same alert within 5s
 
         print("[AlertEngine] Initialized")
@@ -117,6 +118,7 @@ class AlertEngine:
         driver_info = {state, ear, perclos, yaw, pitch, alert}
         """
         state  = driver_info.get("state", "alert")
+        self.current_driver_state = state
         alerts = []
 
         if state in ALERT_RULES and not self._is_on_cooldown(state):
@@ -133,7 +135,6 @@ class AlertEngine:
         """
         bpm      = vitals_info.get("bpm", 0)
         breath   = vitals_info.get("breathing_rate", 0)
-        stress   = vitals_info.get("stress", "normal")
         quality  = vitals_info.get("signal_quality", "weak")
         alerts   = []
 
@@ -161,11 +162,10 @@ class AlertEngine:
                 )
                 alerts.append(entry)
 
-        # Stress check
-        if stress == "high" and not self._is_on_cooldown("high_stress"):
-            rule  = ALERT_RULES["high_stress"]
-            entry = self._log_alert("high_stress", rule["level"], rule["message"])
-            alerts.append(entry)
+        # Do not trigger a physiological stress alert from BPM alone.
+        # The current rPPG "stress" field is only a heart-rate band proxy;
+        # validated stress estimation would require additional features such as
+        # HRV and a separately validated signal-quality pipeline.
 
         return alerts
 
@@ -197,17 +197,41 @@ class AlertEngine:
         return self.alert_history
 
     def get_active_alerts(self):
-        """Return alerts from last 10 seconds."""
-        now     = time.time()
-        active  = []
+        """Return recent alerts, prioritizing critical sleeping warnings."""
+        now = time.time()
+        active = []
         for alert_type, timestamp in self.last_alerts.items():
+            # Drowsy/distraction warnings represent current states, not events
+            # that should remain on screen for the full 10-second event TTL.
+            if (
+                alert_type in ("drowsy", "distracted")
+                and self.current_driver_state != alert_type
+            ):
+                continue
             if now - timestamp < 10:
                 rule = ALERT_RULES.get(alert_type, {})
+                level = rule.get("level", AlertLevel.INFO)
                 active.append({
-                    "type":    alert_type,
+                    "type": alert_type,
                     "message": rule.get("message", ""),
-                    "level":   rule.get("level", AlertLevel.INFO).name
+                    "level": level.name,
+                    "_priority": level.value,
+                    "_timestamp": timestamp,
                 })
+
+        # The demo HUD displays the first alert only. Always show a sleeping
+        # CRITICAL warning ahead of older drowsy or unrelated warnings.
+        active.sort(
+            key=lambda item: (
+                1 if item["type"] == "sleeping" else 0,
+                item["_priority"],
+                item["_timestamp"],
+            ),
+            reverse=True,
+        )
+        for item in active:
+            item.pop("_priority", None)
+            item.pop("_timestamp", None)
         return active
 
 

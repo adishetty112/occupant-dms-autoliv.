@@ -42,7 +42,8 @@ class RPPGMonitor:
         # Results
         self.bpm             = 0
         self.breathing_rate  = 0
-        self.stress_level    = "normal"
+        self.stress_level    = "unknown"
+        self.no_face_frames = 0
 
         print("[RPPGMonitor] Initialized")
 
@@ -127,7 +128,7 @@ class RPPGMonitor:
         return round(breaths_per_min, 1)
 
     def _calculate_stress(self, bpm):
-        """Simple stress estimation based on BPM."""
+        """Return a BPM band proxy only; this is not physiological stress detection."""
         if bpm == 0:
             return "unknown"
         elif bpm < 60:
@@ -139,10 +140,12 @@ class RPPGMonitor:
         else:
             return "high"
 
-    def analyze(self, frame):
+    def analyze(self, frame, draw_overlay=True):
         """
-        Main analysis function.
-        Returns frame with overlay and vitals dict.
+        Analyze a frame and return (frame, vitals).
+
+        Set draw_overlay=False when a parent application owns the HUD. This
+        prevents duplicate text/graphics from being drawn over the same frame.
         """
         h, w = frame.shape[:2]
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -156,16 +159,34 @@ class RPPGMonitor:
         }
 
         if not result.multi_face_landmarks:
-            frame = self._draw(frame, vitals, roi_box=None)
+            self.no_face_frames += 1
+            vitals["signal_quality"] = "no_face"
+            if self.no_face_frames >= FPS * 2:
+                self.green_buffer.clear()
+                self.time_buffer.clear()
+                self.frame_count = 0
+                self.bpm = 0
+                self.breathing_rate = 0
+                self.stress_level = "unknown"
+                vitals.update({
+                    "bpm": 0,
+                    "breathing_rate": 0,
+                    "stress": "unknown",
+                    "signal_quality": "no_face",
+                })
+            if draw_overlay:
+                frame = self._draw(frame, vitals, roi_box=None)
             return frame, vitals
 
+        self.no_face_frames = 0
         landmarks = result.multi_face_landmarks[0].landmark
 
         # Get forehead ROI
         roi, roi_box = self._get_forehead_roi(frame, landmarks)
 
         if roi.size == 0:
-            frame = self._draw(frame, vitals, roi_box=None)
+            if draw_overlay:
+                frame = self._draw(frame, vitals, roi_box=None)
             return frame, vitals
 
         # Extract mean green channel from ROI
@@ -186,7 +207,8 @@ class RPPGMonitor:
             "signal_quality": "good" if len(self.green_buffer) >= WINDOW_SIZE // 2 else "collecting"
         }
 
-        frame = self._draw(frame, vitals, roi_box)
+        if draw_overlay:
+            frame = self._draw(frame, vitals, roi_box)
         return frame, vitals
 
     def _draw(self, frame, vitals, roi_box):
