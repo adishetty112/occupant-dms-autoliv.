@@ -17,17 +17,17 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from communication.safety_sender import SafetySender
-from driver.driver_monitor import DEFAULT_CONFIG, DriverMonitor
+from driver.driver_monitor import DEFAULT_CONFIG, DriverMonitor\nfrom fusion.dual_camera_monitor import DualCameraMonitor\nfrom thermal.mlx90640_source import MLX90640Source
 
 CONFIG_PATH = PROJECT_ROOT / "config" / "drowsiness.toml"
 LOGS_DIR = PROJECT_ROOT / "logs"
 LATEST_STATE_PATH = LOGS_DIR / "latest_state.json"
 
 
-def load_config() -> tuple[dict, dict]:
+def load_config() -> tuple[dict, dict, dict]:
     """Load driver/vision config and output config from drowsiness.toml."""
     driver_cfg = DEFAULT_CONFIG.copy()
-    output_cfg = {
+    thermal_cfg = {"enabled": False, "refresh_hz": 2, "poll_seconds": 0.5}\n    output_cfg = {
         "enabled": False,
         "transport": "serial",
         "port": "/dev/serial0",
@@ -39,10 +39,10 @@ def load_config() -> tuple[dict, dict]:
             raw = tomllib.load(f)
         driver_cfg.update(raw.get("drowsiness", {}))
         driver_cfg.update(raw.get("vision", {}))
-        output_cfg.update(raw.get("output", {}))
+        output_cfg.update(raw.get("output", {}))\n        thermal_cfg.update(raw.get("thermal", {}))
     except (OSError, tomllib.TOMLDecodeError) as exc:
         logging.warning("Using default config (failed to read %s: %s)", CONFIG_PATH, exc)
-    return driver_cfg, output_cfg
+    return driver_cfg, output_cfg, thermal_cfg
 
 
 def write_latest_state(state_info: dict) -> None:
