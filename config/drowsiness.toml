@@ -54,3 +54,10 @@ transport = "serial"
 port = "/dev/serial0"
 baudrate = 115200
 period_ms = 100
+
+[thermal]
+# Optional MLX90640 channel. Keep disabled until the sensor is installed.
+# Enable with true after wiring I2C and installing requirements-mlx90640.txt.
+enabled = false
+refresh_hz = 2
+poll_seconds = 0.5
