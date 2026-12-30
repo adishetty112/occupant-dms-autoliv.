@@ -15,9 +15,14 @@ coarse person-presence and temperature-pattern experiments.
 ## Branch boundaries
 
 - Frozen normal-camera reference: `baseline/normal-camera-v1`.
-- Thermal development: `feature/thermal-camera`.
-- Do not add thermal implementation to the baseline branch or alter the
-  existing RGB DriverMonitor while implementing the thermal backend.
+- Earlier thermal development line: `feature/thermal-camera`.
+- Integrated RGB demo and optional MLX90640 preview: `feature/dual-camera-fusion`.
+- Integration here refers to runtime/preview coordination, not validated
+  RGB/thermal inference fusion. The current thermal UI acquires/displays the
+  32×24 temperature array while RGB remains the detailed driver monitor.
+
+Keep the baseline reference unchanged. Do not merge development lines without
+reviewing the complete diff, import paths, tests and hardware requirements.
 
 ## MLX90640-specific implementation
 
