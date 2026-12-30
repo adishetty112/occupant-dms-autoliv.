@@ -1,20 +1,24 @@
 # Documentation Index
 
-Start with the root [README](../README.md) for project scope, setup and demo
-commands.
+Start with the root [README](../README.md) for project scope, setup and the
+single-command full DMS run.
 
-## Project overview and status
+## Project overview and navigation
 
-- [Repository guide](REPOSITORY_GUIDE.md) — folder responsibilities, branch
-  roles, preservation policy and contribution workflow.
-- [Work completed and remaining status](WORK_COMPLETED_STATUS.md) — current
+- [Repository guide](REPOSITORY_GUIDE.md) — directory responsibilities,
+  launcher roles, branch boundaries and preservation rules.
+- [Developer tools index](../tools/README.md) — capture, calibration,
+  evaluation, training and experimental utility commands.
+- [Work completed and remaining status](WORK_COMPLETED_STATUS.md) —
   implementation inventory, experiment status and limitations.
 - [Detection classes](detection_classes.md) — supported detection categories.
 
 ## Architecture
 
 - [Dual-camera architecture](dual_camera_architecture.md) — RGB and thermal
-  responsibilities and separation.
+  responsibilities and current integration limits.
+- [Camera preview selector](camera_view_selector.md) — NORMAL RGB, THERMAL
+  and BOTH controls.
 - [Normal-camera baseline](normal_camera_baseline.md) — reference RGB pipeline.
 
 ## Validation and hardware
@@ -28,6 +32,6 @@ commands.
 
 ## Documentation rule
 
-When adding a new document, link it here and from the relevant section of the
-root README. State clearly whether claims are implemented, unit-tested,
-hardware-tested, dataset-evaluated or formally qualified.
+When adding a document, link it here and from the relevant section of the root
+README. State whether claims are implemented, unit-tested, hardware-tested,
+dataset-evaluated or formally qualified.
