@@ -1,47 +1,27 @@
-"""Single entry point for RGB or thermal driver monitoring.
+"""Compatibility launcher for the canonical full DMS application.
 
-Examples (PowerShell):
-    $env:DMS_CAMERA_MODE = "rgb"
-    python tools/run_dms.py
+New commands should use the repository-root entry point:
 
-    $env:DMS_CAMERA_MODE = "thermal"
-    $env:DMS_THERMAL_CAMERA_INDEX = "0"
-    python tools/run_dms.py
+    python run_dms.py
+
+This legacy path now delegates to that same entry point so the repository has
+one supported full-application startup flow. Stand-alone thermal experiments
+remain available through their dedicated tools/run_thermal_*.py scripts.
 """
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src"
-TOOLS = ROOT / "tools"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 def main() -> int:
-    mode = os.environ.get("DMS_CAMERA_MODE", "rgb").strip().lower()
+    from run_dms import main as unified_main
 
-    if mode == "rgb":
-        if str(SRC) not in sys.path:
-            sys.path.insert(0, str(SRC))
-        from demo_recorder import run_demo
-
-        run_demo()
-        return 0
-
-    if mode == "thermal":
-        if str(TOOLS) not in sys.path:
-            sys.path.insert(0, str(TOOLS))
-        from run_thermal_demo import main as run_thermal_demo
-
-        return run_thermal_demo()
-
-    print(
-        f"Unsupported DMS_CAMERA_MODE={mode!r}. Choose 'rgb' or 'thermal'.",
-        file=sys.stderr,
-    )
-    return 2
+    return unified_main()
 
 
 if __name__ == "__main__":
