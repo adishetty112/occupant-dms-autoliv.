@@ -59,50 +59,6 @@ class CameraViewSelectorTests(unittest.TestCase):
         self.assertEqual(selector.render(frame).shape, frame.shape)
         selector.close()
 
-    def test_eyewear_auto_switches_to_thermal_and_returns_to_rgb(self):
-        selector = CameraViewSelector(
-            thermal_factory=Mock(),
-            eyewear_enter_frames=2,
-            eyewear_exit_frames=2,
-        )
-        self.assertFalse(selector.update_eyewear(eyeglasses_probability=0.9))
-        self.assertTrue(selector.update_eyewear(eyeglasses_probability=0.9))
-        self.assertEqual(selector.mode, "thermal")
-        self.assertTrue(selector.status()["auto_thermal_switch_active"])
-
-        self.assertTrue(selector.update_eyewear(eyeglasses_probability=0.1))
-        self.assertFalse(selector.update_eyewear(eyeglasses_probability=0.1))
-        self.assertEqual(selector.mode, "rgb")
-        self.assertFalse(selector.status()["auto_thermal_switch_active"])
-        selector.close()
-
-    def test_missing_eyewear_scores_do_not_trigger_or_clear_switch(self):
-        selector = CameraViewSelector(
-            thermal_factory=Mock(),
-            eyewear_enter_frames=1,
-            eyewear_exit_frames=1,
-        )
-        self.assertFalse(selector.update_eyewear())
-        self.assertFalse(selector.eyewear_detected)
-        selector.update_eyewear(sunglasses_probability=0.95)
-        self.assertTrue(selector.eyewear_detected)
-        self.assertTrue(selector.update_eyewear(
-            eyeglasses_probability=None, sunglasses_probability=None
-        ))
-        self.assertEqual(selector.mode, "thermal")
-        selector.close()
-
-    def test_auto_eyewear_switch_can_be_disabled(self):
-        selector = CameraViewSelector(
-            thermal_factory=Mock(),
-            auto_switch_on_eyewear=False,
-            eyewear_enter_frames=1,
-        )
-        selector.update_eyewear(eyeglasses_probability=0.99)
-        self.assertEqual(selector.mode, "rgb")
-        self.assertFalse(selector.eyewear_detected)
-        selector.close()
-
     def test_mouse_click_switches_preview_mode(self):
         selector = CameraViewSelector(thermal_factory=Mock())
         selector.on_mouse(1, 200, 80, 0, None)

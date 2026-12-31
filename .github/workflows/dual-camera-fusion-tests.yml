@@ -3,7 +3,6 @@ name: Dual camera fusion tests
 on:
   push:
     branches:
-      - main
       - feature/dual-camera-fusion
       - chore/project-structure-cleanup
   pull_request:

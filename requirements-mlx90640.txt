@@ -1,4 +1,6 @@
-adafruit-blinka>=8.0
-adafruit-circuitpython-mlx90640>=1.3
-numpy>=1.24
-opencv-python>=4.8
+# Optional MLX90640 I2C support for Raspberry Pi.
+# Install after the platform-independent runtime requirements are installed.
+# OpenCV and NumPy are already provided by requirements.txt; do not install a
+# second OpenCV wheel here.
+adafruit-blinka>=8.0,<9
+adafruit-circuitpython-mlx90640>=1.3,<2

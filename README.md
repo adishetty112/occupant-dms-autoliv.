@@ -159,19 +159,41 @@ first run because their contents are local and gitignored.
 
 ## Installation (Windows)
 
-Use Python 3.11 and run commands from the repository root.
+Use **Python 3.11 x64**. The setup script creates the repository-local
+`.venv`, installs the compatible runtime dependency set from
+`requirements.txt`, verifies imports, and downloads/checksums the FaceAttribNet
+model. It does not require activating the virtual environment.
+
+From the repository root in VS Code PowerShell:
 
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python -m pip install onnxruntime
-python tools/download_face_attribute_model.py
+powershell -ExecutionPolicy Bypass -File .\tools\setup_windows.ps1
 ```
 
-The FaceAttribNet ONNX weights are downloaded separately and checksum-verified.
-Do not commit the downloaded model file to Git.
+To skip the optional FaceAttribNet download:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\setup_windows.ps1 -SkipModelDownload
+```
+
+## Run the Complete DMS (single entry point)
+
+Run the complete application from the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\run_windows.ps1 -CameraIndex 1
+```
+
+This uses the project's `.venv` Python directly and starts the canonical
+`run_dms.py` application: RGB driver monitoring, occupant detection, rPPG
+estimates, alerts, recording, and the shared camera preview selector. Press Q
+to quit. Use `-CameraIndex 0` for a different RGB camera.
+
+The thermal selector is still hardware-dependent. The current Windows setup
+does not install Raspberry Pi I2C drivers; an MLX90640 connected through
+Raspberry Pi I2C must be tested on the Pi with the optional thermal dependencies.
+The MLX90640 preview reports raw 32x24 temperatures only; it is not thermal
+facial-landmark, eye, yawn, or drowsiness recognition.
 
 ## Run the Complete DMS (single entry point)
 
