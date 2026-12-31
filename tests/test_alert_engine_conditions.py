@@ -62,6 +62,31 @@ class AlertEngineConditionTests(unittest.TestCase):
             self.assertEqual([item["type"] for item in active], ["sleeping"])
             self.assertEqual(active[0]["level"], "CRITICAL")
 
+    def test_daydreaming_first_and_second_events_are_info(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = AlertEngine(Path(tmp) / "alerts.json")
+            first = engine.process_daydreaming_event({"occurrence": 1})
+            second = engine.process_daydreaming_event({"occurrence": 2})
+            self.assertEqual(first[0]["type"], "daydreaming_first")
+            self.assertEqual(first[0]["level"], "INFO")
+            self.assertEqual(second[0]["type"], "daydreaming_second")
+            self.assertEqual(second[0]["level"], "INFO")
+
+    def test_third_daydreaming_event_is_critical(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = AlertEngine(Path(tmp) / "alerts.json")
+            result = engine.process_daydreaming_event({"occurrence": 3})
+            self.assertEqual(result[0]["type"], "daydreaming_critical")
+            self.assertEqual(result[0]["level"], "CRITICAL")
+            active = engine.get_active_alerts()
+            self.assertEqual(active[0]["level"], "CRITICAL")
+
+    def test_invalid_daydreaming_event_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = AlertEngine(Path(tmp) / "alerts.json")
+            self.assertEqual(engine.process_daydreaming_event(None), [])
+            self.assertEqual(engine.process_daydreaming_event({"occurrence": "bad"}), [])
+
     def test_bpm_proxy_does_not_claim_physiological_stress(self):
         with tempfile.TemporaryDirectory() as tmp:
             engine = AlertEngine(Path(tmp) / "alerts.json")
