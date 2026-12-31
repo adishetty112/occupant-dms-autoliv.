@@ -10,6 +10,8 @@ louder beep, and the third a CRITICAL alert.
 - The RGB Face Mesh path requires a valid face and calibrated head pose.
 - Relative yaw and pitch must stay inside configured neutral limits and remain
   stable over the configured pose-stability window.
+- The face centre and apparent width (cheek landmarks) must also remain stable
+  in-frame over the configured face-stability window.
 - Both iris centres from the refined 478-point Face Mesh must lie within the
   configured horizontal and vertical centre tolerances.
 - Eye visibility must be reliable. Sunglasses, missing eye-attribute model
@@ -22,8 +24,8 @@ louder beep, and the third a CRITICAL alert.
   15 consecutive no-face frames.
 
 ## Configurable engineering thresholds
-The PDF does not supply numerical gaze/pose tolerances, pose-stability window,
-blink grace, or episode re-arm interval. Initial values are in
+The PDF does not supply numerical gaze/pose tolerances, pose/face-stability
+windows, face translation/scale limits, blink grace, or episode re-arm interval. Initial values are in
 `config/drowsiness.toml`. Validate them using recorded driver footage from the
 actual camera position, driver seating position, lighting and eyewear.
 
