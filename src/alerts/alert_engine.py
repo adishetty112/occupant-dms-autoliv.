@@ -11,7 +11,8 @@ class AlertLevel(Enum):
     NONE     = 0
     INFO     = 1   # just log it
     WARNING  = 2   # visual warning on dashboard
-    CRITICAL = 3   # audio + visual + log
+    ALERT    = 3   # distinct alert level
+    CRITICAL = 4   # audio + visual + log
 
 # ─── Alert Types ─────────────────────────────────────────
 ALERT_RULES = {
@@ -30,6 +31,11 @@ ALERT_RULES = {
         "level":   AlertLevel.WARNING,
         "message": "Driver is distracted",
         "action":  "visual_warning"
+    },
+    "speed_distraction": {
+        "level":   AlertLevel.ALERT,
+        "message": "Sideways distraction above 40 km/h for more than 10 seconds",
+        "action":  "visual_alert"
     },
     "phone_use": {
         "level":   AlertLevel.CRITICAL,
@@ -204,7 +210,7 @@ class AlertEngine:
             # Drowsy/distraction warnings represent current states, not events
             # that should remain on screen for the full 10-second event TTL.
             if (
-                alert_type in ("drowsy", "distracted")
+                alert_type in ("drowsy", "distracted", "speed_distraction")
                 and self.current_driver_state != alert_type
             ):
                 continue
