@@ -141,6 +141,67 @@ class PoseStabilityGate:
         )
 
 
+class FaceStabilityGate:
+    """Require the face centre and apparent width to remain stable in-frame."""
+
+    def __init__(
+        self,
+        *,
+        window_seconds: float = 0.5,
+        max_center_span: float = 0.025,
+        max_scale_variation: float = 0.08,
+    ) -> None:
+        if window_seconds <= 0 or max_center_span <= 0 or max_scale_variation <= 0:
+            raise ValueError("face stability thresholds must be positive")
+        self.window_seconds = float(window_seconds)
+        self.max_center_span = float(max_center_span)
+        self.max_scale_variation = float(max_scale_variation)
+        self.samples: deque[tuple[float, float, float, float]] = deque()
+
+    def reset(self) -> None:
+        self.samples.clear()
+
+    def update(self, landmarks: Any, *, face_valid: bool, now: float | None = None) -> bool:
+        current = time.monotonic() if now is None else float(now)
+        if not face_valid or landmarks is None or len(landmarks) < 455:
+            self.reset()
+            return False
+        try:
+            center_x, center_y = _xy(landmarks, 1)
+            left_x, _ = _xy(landmarks, 234)
+            right_x, _ = _xy(landmarks, 454)
+        except (IndexError, AttributeError, TypeError, ValueError):
+            self.reset()
+            return False
+        face_width = abs(right_x - left_x)
+        if (
+            not all(isfinite(value) for value in (center_x, center_y, face_width))
+            or face_width < 0.02
+        ):
+            self.reset()
+            return False
+        if self.samples and current <= self.samples[-1][0]:
+            return False
+
+        self.samples.append((current, center_x, center_y, face_width))
+        cutoff = current - self.window_seconds
+        while len(self.samples) > 1 and self.samples[1][0] <= cutoff:
+            self.samples.popleft()
+        if len(self.samples) < 3 or current - self.samples[0][0] < self.window_seconds:
+            return False
+
+        xs = [sample[1] for sample in self.samples]
+        ys = [sample[2] for sample in self.samples]
+        widths = [sample[3] for sample in self.samples]
+        mean_width = sum(widths) / len(widths)
+        scale_variation = (max(widths) - min(widths)) / max(mean_width, 1e-6)
+        return (
+            max(xs) - min(xs) <= self.max_center_span
+            and max(ys) - min(ys) <= self.max_center_span
+            and scale_variation <= self.max_scale_variation
+        )
+
+
 class DaydreamingEscalator:
     """Emit one event per sustained episode and escalate across a driver session."""
 
@@ -214,12 +275,18 @@ class DaydreamingMonitor:
         self.gaze_grace_seconds = float(settings.get("daydream_gaze_grace_seconds", 0.35))
         if self.gaze_grace_seconds < 0:
             raise ValueError("daydream_gaze_grace_seconds cannot be negative")
+        pose_window = float(settings.get("daydream_pose_stability_seconds", 0.5))
         self.pose_gate = PoseStabilityGate(
-            window_seconds=float(settings.get("daydream_pose_stability_seconds", 0.5)),
+            window_seconds=pose_window,
             max_yaw_span_degrees=float(settings.get("daydream_max_yaw_span_degrees", 5.0)),
             max_pitch_span_degrees=float(settings.get("daydream_max_pitch_span_degrees", 5.0)),
             neutral_yaw_degrees=float(settings.get("daydream_neutral_yaw_degrees", 12.0)),
             neutral_pitch_degrees=float(settings.get("daydream_neutral_pitch_degrees", 10.0)),
+        )
+        self.face_gate = FaceStabilityGate(
+            window_seconds=float(settings.get("daydream_face_stability_seconds", pose_window)),
+            max_center_span=float(settings.get("daydream_face_center_span", 0.025)),
+            max_scale_variation=float(settings.get("daydream_face_scale_variation", 0.08)),
         )
         self.escalator = DaydreamingEscalator(
             required_seconds=float(settings.get("daydreaming_seconds", 10.0)),
@@ -229,6 +296,7 @@ class DaydreamingMonitor:
 
     def reset_session(self) -> None:
         self.pose_gate.reset()
+        self.face_gate.reset()
         self.escalator.reset_session()
         self.last_centered_gaze_at = None
 
@@ -259,11 +327,15 @@ class DaydreamingMonitor:
             and abs(float(yaw)) <= self.pose_gate.neutral_yaw_degrees
             and abs(float(pitch)) <= self.pose_gate.neutral_pitch_degrees
         )
-        face_stable = self.pose_gate.update(
+        pose_stable = self.pose_gate.update(
             yaw, pitch,
             calibrated=bool(face_valid and head_pose_calibrated and head_straight),
             now=current,
         )
+        face_motion_stable = self.face_gate.update(
+            landmarks, face_valid=face_valid, now=current
+        )
+        face_stable = bool(pose_stable and face_motion_stable)
 
         if eye_state == "open" and gaze is not None:
             if gaze["centered"]:
@@ -291,6 +363,7 @@ class DaydreamingMonitor:
             "daydreaming_occurrence_count": self.escalator.occurrence_count,
             "daydreaming_event": event,
             "face_stable": bool(face_stable),
+            "face_motion_stable": bool(face_motion_stable),
             "head_straight": bool(head_straight),
             "eyes_straight": bool(eyes_straight),
             "eye_gaze_centered": bool(gaze and gaze["centered"]),
