@@ -29,6 +29,12 @@ head_turn_history_size = 3
 head_pitch_enter_degrees = 20.0
 head_pitch_exit_degrees = 12.0
 
+# Requirement 1: speed-gated sideways distraction. Exactly 40 km/h is
+# intentionally unspecified by the supplied requirements.
+distraction_speed_threshold_kmh = 40.0
+sideways_distraction_seconds = 10.0
+sideways_distraction_max_gap_seconds = 0.75
+
 [vision]
 # FaceAttribNet runs on the MediaPipe full-face crop. The ONNX file is downloaded
 # separately and SHA-256 verified by tools/download_face_attribute_model.py.
@@ -62,10 +68,3 @@ enabled = false
 refresh_hz = 2
 poll_seconds = 0.5
 
-
-# Requirement 1: speed-gated sideways distraction.
-# Vehicle speed is supplied by a real CAN/OBD/GPS bridge through
-# logs/vehicle_speed.json. Exactly 40 km/h is intentionally unspecified.
-distraction_speed_threshold_kmh = 40.0
-sideways_distraction_seconds = 10.0
-sideways_distraction_max_gap_seconds = 0.75
