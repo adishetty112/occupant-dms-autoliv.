@@ -9,6 +9,7 @@ from occupant.occupant_detector import OccupantDetector
 from driver.driver_monitor      import DriverMonitor
 from vitals.rppg                import RPPGMonitor
 from alerts.alert_engine        import AlertEngine
+from alerts.audio_alerts import AudioAlertPlayer
 from ui.camera_view import CameraViewSelector
 from telemetry.vehicle_speed import VehicleSpeedFileSource
 
@@ -42,6 +43,7 @@ STATE_COLORS = {
     "sleeping":           C_RED,
     "distracted":         (0, 220, 255),
     "speed_distraction":  (0, 165, 255),
+    "daydreaming":         (0, 215, 255),
     "phone_use":          C_RED,
     "face_detected":      (255, 255, 0),
     "calibrating":         C_ORANGE,
@@ -237,10 +239,16 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
     sleep_color = C_RED if driver_info.get("state") == "sleeping" else (
         C_ORANGE if eye_state == "CLOSED" else C_GREEN
     )
+    daydream_seconds = float(driver_info.get("daydreaming_seconds", 0.0))
+    daydream_limit = float(driver_info.get("daydreaming_threshold_seconds", 10.0))
+    daydream_text = (
+        f"   DAYDREAM: {daydream_seconds:.1f}/{daydream_limit:.0f}s"
+        if driver_info.get("daydreaming_active") else ""
+    )
     cv2.putText(
         frame,
-        f"EYE STATE: {eye_state}   SLEEP TIMER: {closed_seconds:.1f}/{sleep_limit:.1f}s",
-        (12, h - 44), cv2.FONT_HERSHEY_SIMPLEX, 0.40, sleep_color, 1,
+        f"EYE STATE: {eye_state}   SLEEP TIMER: {closed_seconds:.1f}/{sleep_limit:.1f}s{daydream_text}",
+        (12, h - 44), cv2.FONT_HERSHEY_SIMPLEX, 0.38, sleep_color, 1,
     )
 
     # Middle column - vitals
@@ -318,6 +326,7 @@ def run_demo():
     driver_monitor    = DriverMonitor()
     rppg_monitor      = RPPGMonitor()
     alert_engine      = AlertEngine()
+    audio_alerts      = AudioAlertPlayer()
     speed_file = Path(os.environ.get(
         "DMS_VEHICLE_SPEED_FILE", str(PROJECT_ROOT / "logs" / "vehicle_speed.json")
     ))
@@ -423,6 +432,10 @@ def run_demo():
         # Alerts
         new_alerts  = []
         new_alerts += alert_engine.process_driver_state(driver_info)
+        daydreaming_event = driver_info.get("daydreaming_event")
+        if daydreaming_event:
+            new_alerts += alert_engine.process_daydreaming_event(daydreaming_event)
+            audio_alerts.play_daydreaming_event(daydreaming_event)
         new_alerts += alert_engine.process_vitals(vitals_info)
         new_alerts += alert_engine.process_occupants(seat_map)
         alerts = alert_engine.get_active_alerts()
@@ -458,6 +471,7 @@ def run_demo():
         writer.release()
         print(f"[Demo] Saved to {out_path}")
     camera_view.close()
+    audio_alerts.close()
     cv2.destroyAllWindows()
 
 
