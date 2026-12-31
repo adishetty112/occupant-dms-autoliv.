@@ -10,6 +10,7 @@ if str(SRC) not in sys.path:
 from driver.temporal_conditions import (
     HeadTurnDebouncer,
     SustainedConditionTimer,
+    SpeedGatedSidewaysDistraction,
     classify_drowsiness_eye_state,
 )
 
@@ -61,6 +62,67 @@ class DrowsinessEyeClassificationTests(unittest.TestCase):
         recovery.update(True, now=1.0)
         self.assertFalse(recovery.triggered(now=1.39))
         self.assertTrue(recovery.triggered(now=1.41))
+
+
+class SpeedGatedSidewaysDistractionTests(unittest.TestCase):
+    def make_rule(self):
+        return SpeedGatedSidewaysDistraction(
+            speed_threshold_kmh=40.0,
+            required_seconds=10.0,
+            yaw_enter_degrees=25.0,
+            yaw_exit_degrees=15.0,
+            maximum_observation_gap_seconds=0.75,
+        )
+
+    def test_below_40_kmh_does_not_start_timer(self):
+        result = self.make_rule().update(39.9, 35.0, now=0.0)
+        self.assertFalse(result["active"])
+        self.assertEqual(result["status"], "below_speed_threshold")
+
+    def test_exactly_40_kmh_is_not_evaluated(self):
+        result = self.make_rule().update(40.0, 35.0, now=0.0)
+        self.assertFalse(result["active"])
+        self.assertEqual(result["status"], "threshold_boundary_unspecified")
+
+    def test_above_40_requires_strictly_more_than_10_seconds(self):
+        rule = self.make_rule()
+        rule.update(40.1, 30.0, now=0.0)
+        at_ten = rule.update(40.1, 30.0, now=10.0)
+        after_ten = rule.update(40.1, 30.0, now=10.01)
+        self.assertFalse(at_ten["active"])
+        self.assertTrue(after_ten["active"])
+        self.assertEqual(after_ten["status"], "alert")
+
+    def test_pitch_or_looking_down_alone_is_not_sideways_yaw(self):
+        result = self.make_rule().update(60.0, 10.0, now=0.0)
+        self.assertFalse(result["active"])
+        self.assertEqual(result["status"], "monitoring")
+
+    def test_returning_forward_resets_timer(self):
+        rule = self.make_rule()
+        rule.update(60.0, 30.0, now=0.0)
+        rule.update(60.0, 30.0, now=8.0)
+        cleared = rule.update(60.0, 10.0, now=8.1)
+        self.assertFalse(cleared["active"])
+        self.assertEqual(cleared["status"], "sideways_cleared")
+        restarted = rule.update(60.0, 30.0, now=8.2)
+        self.assertEqual(restarted["elapsed_seconds"], 0.0)
+
+    def test_missing_speed_resets_timer(self):
+        rule = self.make_rule()
+        rule.update(60.0, 30.0, now=0.0)
+        result = rule.update(None, 30.0, now=5.0)
+        self.assertFalse(result["active"])
+        self.assertEqual(result["status"], "speed_unavailable")
+        restarted = rule.update(60.0, 30.0, now=5.1)
+        self.assertEqual(restarted["elapsed_seconds"], 0.0)
+
+    def test_long_frame_gap_restarts_timing(self):
+        rule = self.make_rule()
+        rule.update(60.0, 30.0, now=0.0)
+        result = rule.update(60.0, 30.0, now=2.0)
+        self.assertEqual(result["elapsed_seconds"], 0.0)
+        self.assertFalse(result["active"])
 
 
 class HeadDistractionDebouncerTests(unittest.TestCase):
