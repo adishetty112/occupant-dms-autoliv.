@@ -362,3 +362,99 @@ class HeadTurnDebouncer:
             "pitch": self.smoothed_pitch,
             "candidate_seconds": candidate_seconds,
         }
+
+
+
+class SpeedGatedSidewaysDistraction:
+    """Raise distraction only above the speed threshold after sustained sideways yaw."""
+
+    def __init__(
+        self,
+        speed_threshold_kmh: float = 40.0,
+        required_seconds: float = 10.0,
+        yaw_enter_degrees: float = 25.0,
+        yaw_exit_degrees: float = 15.0,
+        maximum_observation_gap_seconds: float = 0.75,
+    ) -> None:
+        if speed_threshold_kmh < 0:
+            raise ValueError("speed_threshold_kmh must be non-negative")
+        if required_seconds <= 0:
+            raise ValueError("required_seconds must be positive")
+        if not 0 <= yaw_exit_degrees < yaw_enter_degrees:
+            raise ValueError("Require 0 <= yaw_exit_degrees < yaw_enter_degrees")
+        if maximum_observation_gap_seconds <= 0:
+            raise ValueError("maximum_observation_gap_seconds must be positive")
+        self.speed_threshold_kmh = float(speed_threshold_kmh)
+        self.required_seconds = float(required_seconds)
+        self.yaw_enter_degrees = float(yaw_enter_degrees)
+        self.yaw_exit_degrees = float(yaw_exit_degrees)
+        self.maximum_observation_gap_seconds = float(maximum_observation_gap_seconds)
+        self.reset()
+
+    def reset(self) -> None:
+        self.started_at = None
+        self.last_observed_at = None
+        self.sideways = False
+
+    def update(
+        self,
+        speed_kmh: float | None,
+        yaw_degrees: float | None,
+        now: float | None = None,
+    ) -> dict:
+        current = time.monotonic() if now is None else float(now)
+
+        if (
+            speed_kmh is None
+            or isinstance(speed_kmh, bool)
+            or not isfinite(float(speed_kmh))
+            or float(speed_kmh) < 0.0
+        ):
+            self.reset()
+            return {"active": False, "elapsed_seconds": 0.0, "status": "speed_unavailable"}
+
+        speed = float(speed_kmh)
+        if speed < self.speed_threshold_kmh:
+            self.reset()
+            return {"active": False, "elapsed_seconds": 0.0, "status": "below_speed_threshold"}
+        if speed == self.speed_threshold_kmh:
+            self.reset()
+            return {
+                "active": False,
+                "elapsed_seconds": 0.0,
+                "status": "threshold_boundary_unspecified",
+            }
+
+        if (
+            yaw_degrees is None
+            or isinstance(yaw_degrees, bool)
+            or not isfinite(float(yaw_degrees))
+        ):
+            self.reset()
+            return {"active": False, "elapsed_seconds": 0.0, "status": "head_pose_unavailable"}
+
+        if (
+            self.last_observed_at is not None
+            and current - self.last_observed_at > self.maximum_observation_gap_seconds
+        ):
+            self.reset()
+        self.last_observed_at = current
+
+        sideways_yaw = abs(float(yaw_degrees))
+        if self.sideways:
+            if sideways_yaw <= self.yaw_exit_degrees:
+                self.reset()
+                return {"active": False, "elapsed_seconds": 0.0, "status": "sideways_cleared"}
+        elif sideways_yaw >= self.yaw_enter_degrees:
+            self.sideways = True
+            self.started_at = current
+        else:
+            return {"active": False, "elapsed_seconds": 0.0, "status": "monitoring"}
+
+        elapsed = max(0.0, current - float(self.started_at))
+        triggered = elapsed > self.required_seconds
+        return {
+            "active": triggered,
+            "elapsed_seconds": elapsed,
+            "status": "alert" if triggered else "sideways_tracking",
+        }
