@@ -30,9 +30,12 @@ jobs:
 
       - name: Compile integration modules
         run: |
-          python -m py_compile run_dms.py tools/run_dms.py src/main.py src/demo_recorder.py src/fusion/dual_camera_monitor.py src/thermal/mlx90640_source.py src/ui/camera_view.py
+          python -m py_compile run_dms.py tools/run_dms.py src/main.py src/demo_recorder.py src/fusion/dual_camera_monitor.py src/thermal/mlx90640_source.py src/ui/camera_view.py src/driver/temporal_conditions.py src/driver/driver_monitor.py src/telemetry/vehicle_speed.py
 
       - name: Run dual-camera integration tests
         run: |
           python -m unittest discover -s tests -p "test_dual_camera_monitor.py" -v
           python -m unittest discover -s tests -p "test_camera_view_selector.py" -v
+          python -m unittest discover -s tests -p "test_eye_drowsy_distraction.py" -v
+          python -m unittest discover -s tests -p "test_alert_engine_conditions.py" -v
+          python -m unittest discover -s tests -p "test_vehicle_speed_source.py" -v
