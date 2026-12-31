@@ -11,6 +11,7 @@ if str(SRC) not in sys.path:
 from driver.daydreaming import (
     DaydreamingEscalator,
     DaydreamingMonitor,
+    FaceStabilityGate,
     PoseStabilityGate,
     estimate_eye_gaze,
 )
@@ -18,6 +19,9 @@ from driver.daydreaming import (
 
 def centered_landmarks():
     points = [SimpleNamespace(x=0.5, y=0.5) for _ in range(478)]
+    points[1] = SimpleNamespace(x=0.50, y=0.50)
+    points[234] = SimpleNamespace(x=0.25, y=0.50)
+    points[454] = SimpleNamespace(x=0.75, y=0.50)
     points[33] = SimpleNamespace(x=0.30, y=0.40)
     points[133] = SimpleNamespace(x=0.40, y=0.40)
     points[159] = SimpleNamespace(x=0.35, y=0.38)
@@ -70,6 +74,19 @@ class PoseStabilityTests(unittest.TestCase):
         gate.update(1.0, 0.5, calibrated=True, now=0.25)
         self.assertFalse(gate.update(8.0, 0.0, calibrated=True, now=0.5))
         self.assertFalse(gate.update(8.0, 0.0, calibrated=True, now=1.0))
+
+
+class FaceStabilityTests(unittest.TestCase):
+    def test_face_centre_and_scale_must_remain_stable(self):
+        gate = FaceStabilityGate(window_seconds=0.5)
+        landmarks = centered_landmarks()
+        self.assertFalse(gate.update(landmarks, face_valid=True, now=0.0))
+        self.assertFalse(gate.update(landmarks, face_valid=True, now=0.25))
+        self.assertTrue(gate.update(landmarks, face_valid=True, now=0.5))
+
+        moved = centered_landmarks()
+        moved[1] = SimpleNamespace(x=0.55, y=0.50)
+        self.assertFalse(gate.update(moved, face_valid=True, now=0.6))
 
 
 class DaydreamingEscalationTests(unittest.TestCase):
