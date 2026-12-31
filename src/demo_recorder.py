@@ -10,6 +10,7 @@ from driver.driver_monitor      import DriverMonitor
 from vitals.rppg                import RPPGMonitor
 from alerts.alert_engine        import AlertEngine
 from ui.camera_view import CameraViewSelector
+from telemetry.vehicle_speed import VehicleSpeedFileSource
 
 # --- Config ---
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -140,6 +141,20 @@ def draw_hud(frame, driver_info, vitals_info, seat_map, alerts, elapsed):
                 (12, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.52, C_BLUE, 1)
     cv2.putText(frame, f"NMAM Institute of Technology  |  {datetime.now().strftime('%H:%M:%S')}  |  REC {int(elapsed)}s",
                 (12, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.42, C_GRAY, 1)
+    speed_value = driver_info.get("vehicle_speed_kmh")
+    speed_label = (
+        f"SPEED: {float(speed_value):.1f} km/h"
+        if speed_value is not None else "SPEED: UNAVAILABLE"
+    )
+    cv2.putText(
+        frame,
+        speed_label,
+        (max(12, w - 280), 40),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.42,
+        C_ORANGE if speed_value is None else C_WHITE,
+        1,
+    )
 
     # --- Red recording dot ---
     cv2.circle(frame, (w - 24, 20), 7, C_RED, -1)
@@ -302,6 +317,17 @@ def run_demo():
     driver_monitor    = DriverMonitor()
     rppg_monitor      = RPPGMonitor()
     alert_engine      = AlertEngine()
+    speed_file = Path(os.environ.get(
+        "DMS_VEHICLE_SPEED_FILE", str(PROJECT_ROOT / "logs" / "vehicle_speed.json")
+    ))
+    speed_source = VehicleSpeedFileSource(
+        speed_file,
+        max_age_seconds=float(os.environ.get("DMS_VEHICLE_SPEED_STALE_SECONDS", "1.5")),
+    )
+    print(
+        f"[VehicleSpeed] Waiting for fresh speed_kmh from {speed_file}. "
+        "Speed-based distraction stays disabled until real vehicle data arrives."
+    )
 
     cap, first_frame, fw, fh, recording_fps, backend_name = open_camera_feed()
     if cap is None:
@@ -371,7 +397,13 @@ def run_demo():
 
         detections = occupant_detector.detect(raw_frame)
         seat_map = occupant_detector.get_seat_map(detections)
-        _, driver_info = driver_monitor.analyze(raw_frame, draw=False)
+        speed_reading = speed_source.read()
+        _, driver_info = driver_monitor.analyze(
+            raw_frame,
+            draw=False,
+            vehicle_speed_kmh=speed_reading["speed_kmh"],
+            vehicle_speed_status=speed_reading["status"],
+        )
         camera_view.update_eyewear(
             eyeglasses_probability=driver_info.get("eyeglasses_probability"),
             sunglasses_probability=driver_info.get("sunglasses_probability"),
