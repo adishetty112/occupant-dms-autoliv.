@@ -20,6 +20,22 @@ class AlertEngineConditionTests(unittest.TestCase):
                 self.assertEqual(len(result), 1)
                 self.assertEqual(result[0]["type"], state)
 
+    def test_speed_distraction_has_distinct_alert_severity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = AlertEngine(Path(tmp) / "alerts.json")
+            result = engine.process_driver_state({"state": "speed_distraction"})
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0]["type"], "speed_distraction")
+            self.assertEqual(result[0]["level"], "ALERT")
+
+    def test_speed_distraction_alert_clears_when_condition_ends(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = AlertEngine(Path(tmp) / "alerts.json")
+            engine.process_driver_state({"state": "speed_distraction"})
+            engine.process_driver_state({"state": "alert"})
+            active = [item["type"] for item in engine.get_active_alerts()]
+            self.assertNotIn("speed_distraction", active)
+
     def test_drowsy_alert_clears_immediately_when_state_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             engine = AlertEngine(Path(tmp) / "alerts.json")
