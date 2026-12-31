@@ -125,6 +125,25 @@ class DaydreamingEscalationTests(unittest.TestCase):
         self.assertIsNone(gate.update(True, now=15.0))
         self.assertEqual(gate.occurrence_count, 1)
 
+    def test_off_centre_iris_resets_even_when_eye_state_is_uncertain(self):
+        monitor = DaydreamingMonitor({"daydream_pose_stability_seconds": 0.5})
+        centred = centered_landmarks()
+        monitor.update(centred, face_valid=True, head_pose_calibrated=True,
+                       yaw=0.0, pitch=0.0, eye_state="open", now=0.0)
+        monitor.update(centred, face_valid=True, head_pose_calibrated=True,
+                       yaw=0.0, pitch=0.0, eye_state="open", now=0.25)
+        monitor.update(centred, face_valid=True, head_pose_calibrated=True,
+                       yaw=0.0, pitch=0.0, eye_state="open", now=0.5)
+        off_centre = centered_landmarks()
+        off_centre[468] = SimpleNamespace(x=0.39, y=0.40)
+        off_centre[473] = SimpleNamespace(x=0.69, y=0.40)
+        result = monitor.update(
+            off_centre, face_valid=True, head_pose_calibrated=True,
+            yaw=0.0, pitch=0.0, eye_state="uncertain", now=0.6,
+        )
+        self.assertFalse(result["eyes_straight"])
+        self.assertFalse(result["daydreaming_active"])
+
     def test_session_reset_clears_occurrence_count(self):
         gate = DaydreamingEscalator(required_seconds=1.0)
         gate.update(True, now=0.0)
