@@ -127,6 +127,11 @@ class DaydreamingEscalationTests(unittest.TestCase):
             yaw=0.0, pitch=0.0, eye_state="open", now=0.0,
         )
         self.assertFalse(first["daydreaming_active"])
+        middle = monitor.update(
+            landmarks, face_valid=True, head_pose_calibrated=True,
+            yaw=0.0, pitch=0.0, eye_state="open", now=0.25,
+        )
+        self.assertFalse(middle["daydreaming_active"])
         stable = monitor.update(
             landmarks, face_valid=True, head_pose_calibrated=True,
             yaw=0.0, pitch=0.0, eye_state="open", now=0.5,
