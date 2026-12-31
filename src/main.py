@@ -90,6 +90,10 @@ def main() -> None:
             # Never switch off the RGB analysis: thermal is an optional display
             # channel only until a separately validated fusion model exists.
             annotated, driver_info = rgb_monitor.analyze(frame, draw=True)
+            camera_view.update_eyewear(
+                eyeglasses_probability=driver_info.get("eyeglasses_probability"),
+                sunglasses_probability=driver_info.get("sunglasses_probability"),
+            )
             driver_info.update(camera_view.status())
             sender.send(driver_info)
             write_latest_state(driver_info)

@@ -27,9 +27,26 @@ class CameraViewSelector:
         refresh_hz: int = 2,
         poll_seconds: float = 0.5,
         thermal_factory: Callable[[], object] | None = None,
+        auto_switch_on_eyewear: bool = True,
+        eyewear_enter_probability: float = 0.65,
+        eyewear_exit_probability: float = 0.30,
+        eyewear_enter_frames: int = 3,
+        eyewear_exit_frames: int = 5,
     ) -> None:
+        if not 0.0 <= eyewear_exit_probability < eyewear_enter_probability <= 1.0:
+            raise ValueError("Require 0 <= eyewear_exit_probability < eyewear_enter_probability <= 1")
         self.mode = "rgb"
         self.poll_seconds = max(0.1, float(poll_seconds))
+        self.auto_switch_on_eyewear = bool(auto_switch_on_eyewear)
+        self.eyewear_enter_probability = float(eyewear_enter_probability)
+        self.eyewear_exit_probability = float(eyewear_exit_probability)
+        self.eyewear_enter_frames = max(1, int(eyewear_enter_frames))
+        self.eyewear_exit_frames = max(1, int(eyewear_exit_frames))
+        self.eyewear_detected = False
+        self._eyewear_high_count = 0
+        self._eyewear_low_count = 0
+        self._last_eyewear_probability: float | None = None
+        self._auto_selected_thermal = False
         self.thermal_factory = thermal_factory or (
             lambda: MLX90640Source(refresh_hz=int(refresh_hz))
         )
@@ -62,6 +79,60 @@ class CameraViewSelector:
                 and self.thermal_source is None):
             # Retry only after the operator leaves and re-enters thermal mode.
             self.thermal_attempted = False
+
+    def update_eyewear(
+        self,
+        *,
+        eyeglasses_probability: float | None = None,
+        sunglasses_probability: float | None = None,
+    ) -> bool:
+        """Automatically prioritize thermal preview after stable eyewear evidence.
+
+        RGB analysis is not stopped. Missing model outputs are ignored rather
+        than interpreted as evidence that eyewear is absent.
+        """
+        if not self.auto_switch_on_eyewear:
+            return self.eyewear_detected
+
+        scores: list[float] = []
+        for value in (eyeglasses_probability, sunglasses_probability):
+            if value is None:
+                continue
+            try:
+                score = float(value)
+            except (TypeError, ValueError):
+                continue
+            if np.isfinite(score) and 0.0 <= score <= 1.0:
+                scores.append(score)
+
+        if not scores:
+            return self.eyewear_detected
+
+        score = max(scores)
+        self._last_eyewear_probability = score
+        if score >= self.eyewear_enter_probability:
+            self._eyewear_high_count += 1
+            self._eyewear_low_count = 0
+        elif score <= self.eyewear_exit_probability:
+            self._eyewear_low_count += 1
+            self._eyewear_high_count = 0
+        else:
+            self._eyewear_high_count = 0
+            self._eyewear_low_count = 0
+
+        if not self.eyewear_detected and self._eyewear_high_count >= self.eyewear_enter_frames:
+            self.eyewear_detected = True
+            self._eyewear_high_count = 0
+            self.set_mode("thermal")
+            self._auto_selected_thermal = True
+        elif self.eyewear_detected and self._eyewear_low_count >= self.eyewear_exit_frames:
+            self.eyewear_detected = False
+            self._eyewear_low_count = 0
+            if self._auto_selected_thermal and self.mode == "thermal":
+                self.set_mode("rgb")
+            self._auto_selected_thermal = False
+
+        return self.eyewear_detected
 
     def _start_worker(self) -> None:
         if self._worker is not None and self._worker.is_alive():
@@ -151,6 +222,17 @@ class CameraViewSelector:
             cv2.putText(frame, label, (left + 9, 85),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.46,
                         (255, 255, 255), 1, cv2.LINE_AA)
+        if self.eyewear_detected and frame.shape[0] > 145:
+            cv2.putText(
+                frame,
+                "EYEWEAR DETECTED - THERMAL PRIORITY",
+                (12, 132),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.48,
+                (0, 165, 255),
+                2,
+                cv2.LINE_AA,
+            )
         return frame
 
     def render(self, rgb_frame: np.ndarray) -> np.ndarray:
@@ -188,6 +270,17 @@ class CameraViewSelector:
                                            ("not_connected" if self.mode == "rgb"
                                             else "initializing")),
             "thermal_presence_status": "unclassified",
+            "auto_thermal_switch_enabled": self.auto_switch_on_eyewear,
+            "auto_thermal_switch_active": self.eyewear_detected,
+            "eyewear_status": (
+                "detected" if self.eyewear_detected
+                else ("checking" if self._eyewear_high_count or self._eyewear_low_count
+                      else "not_detected")
+            ),
+            "eyewear_probability": (
+                round(self._last_eyewear_probability, 3)
+                if self._last_eyewear_probability is not None else None
+            ),
         }
         if frame is not None:
             info["thermal_min_c"] = round(float(np.min(frame)), 2)

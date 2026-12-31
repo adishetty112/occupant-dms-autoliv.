@@ -52,3 +52,23 @@ The worker is stopped when the application exits.
 The heat map is a visualization of raw Celsius readings, not a trained person
 classifier. A 32×24 MLX90640 array cannot provide facial landmarks or reliable
 eye, yawn or head-pose measurements.
+
+
+## Automatic eyewear priority
+
+When the RGB FaceAttribNet model reports stable eyeglasses or sunglasses
+probabilities, the selector automatically changes the preview to THERMAL.
+The switch uses separate enter/exit thresholds and consecutive-frame
+hysteresis to reduce display flicker. After eyewear confidence remains below
+the exit threshold, an automatically selected THERMAL view returns to NORMAL
+RGB. The operator can still use the preview buttons to select a view manually.
+
+RGB driver analysis continues to run while THERMAL is displayed. The MLX90640
+pane remains a raw 32x24 temperature visualization only. It does not provide
+facial landmarks or validated eye, yawn, or drowsiness analysis. If the
+FaceAttribNet model is missing, eyewear probabilities are unavailable and
+automatic switching is not triggered. Download and verify that model with:
+
+```powershell
+python tools/download_face_attribute_model.py
+```

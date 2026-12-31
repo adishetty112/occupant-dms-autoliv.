@@ -372,6 +372,11 @@ def run_demo():
         detections = occupant_detector.detect(raw_frame)
         seat_map = occupant_detector.get_seat_map(detections)
         _, driver_info = driver_monitor.analyze(raw_frame, draw=False)
+        camera_view.update_eyewear(
+            eyeglasses_probability=driver_info.get("eyeglasses_probability"),
+            sunglasses_probability=driver_info.get("sunglasses_probability"),
+        )
+        driver_info.update(camera_view.status())
 
         # The demo recorder owns the single combined HUD. rPPG must return
         # analysis only, otherwise its own bottom-left text overlaps the demo HUD.
