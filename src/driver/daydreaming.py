@@ -337,11 +337,11 @@ class DaydreamingMonitor:
         )
         face_stable = bool(pose_stable and face_motion_stable)
 
-        if eye_state == "open" and gaze is not None:
-            if gaze["centered"]:
-                self.last_centered_gaze_at = current
-            else:
-                self.last_centered_gaze_at = None
+        if gaze is not None and not gaze["centered"]:
+            # A measurable off-centre iris overrides any short uncertain-eye grace.
+            self.last_centered_gaze_at = None
+        elif eye_state == "open" and gaze is not None and gaze["centered"]:
+            self.last_centered_gaze_at = current
         elif not face_valid or not head_pose_calibrated:
             self.last_centered_gaze_at = None
 
