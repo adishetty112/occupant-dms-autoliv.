@@ -14,6 +14,7 @@ from .temporal_conditions import (
     RollingClosedEyeRatio,
     SustainedConditionTimer,
     SustainedEyeClosureTimer,
+    SpeedGatedSidewaysDistraction,
     classify_drowsiness_eye_state,
 )
 
@@ -230,6 +231,15 @@ class DriverMonitor:
             history_size=self.config.get("head_turn_history_size", 3),
             pitch_enter_degrees=self.config.get("head_pitch_enter_degrees", 20.0),
             pitch_exit_degrees=self.config.get("head_pitch_exit_degrees", 12.0),
+        )
+        self.sideways_distraction_filter = SpeedGatedSidewaysDistraction(
+            speed_threshold_kmh=self.config.get("distraction_speed_threshold_kmh", 40.0),
+            required_seconds=self.config.get("sideways_distraction_seconds", 10.0),
+            yaw_enter_degrees=self.config.get("head_turn_enter_degrees", 25.0),
+            yaw_exit_degrees=self.config.get("head_turn_exit_degrees", 15.0),
+            maximum_observation_gap_seconds=self.config.get(
+                "sideways_distraction_max_gap_seconds", 0.75
+            ),
         )
 
         self.project_root = Path(__file__).resolve().parents[2]
@@ -453,7 +463,13 @@ class DriverMonitor:
             ),
         }
 
-    def analyze(self, frame, draw=True):
+    def analyze(
+        self,
+        frame,
+        draw=True,
+        vehicle_speed_kmh=None,
+        vehicle_speed_status="unavailable",
+    ):
         if frame is None:
             raise ValueError("DriverMonitor received an empty frame")
         if frame.ndim == 2:
@@ -490,6 +506,7 @@ class DriverMonitor:
             self.drowsy_timer.reset()
             self.drowsy_recovery_timer.reset()
             self.head_turn_filter.update(None)
+            self.sideways_distraction_filter.reset()
             self.perclos_buffer.clear()
             self.driver_state = "no_face"
             # Do not carry a previous driver's eyewear state across a prolonged
@@ -508,6 +525,22 @@ class DriverMonitor:
         self.no_face_frames = 0
         landmarks = result.multi_face_landmarks[0].landmark
         head_info = self._update_head_pose(landmarks, w, h)
+        sideways_info = self.sideways_distraction_filter.update(
+            vehicle_speed_kmh,
+            head_info["yaw"],
+        )
+        sideways_fields = {
+            "vehicle_speed_kmh": vehicle_speed_kmh,
+            "vehicle_speed_status": str(vehicle_speed_status),
+            "sideways_distraction_active": sideways_info["active"],
+            "sideways_distraction_elapsed_seconds": round(
+                sideways_info["elapsed_seconds"], 2
+            ),
+            "sideways_distraction_status": sideways_info["status"],
+            "sideways_distraction_threshold_seconds": (
+                self.sideways_distraction_filter.required_seconds
+            ),
+        }
 
         # Phone detection is independent of eye visibility. Previously the
         # function returned early for sunglasses before this detector ran.
@@ -538,6 +571,7 @@ class DriverMonitor:
             "head_turn_active": head_info["head_turn_active"],
             "head_turn_candidate_seconds": head_info["head_turn_candidate_seconds"],
         })
+        state_info.update(sideways_fields)
 
         if visibility["vision_status"] != "available":
             self.ear_counter = 0
@@ -573,12 +607,15 @@ class DriverMonitor:
                     "alert": "CHECKING EYE VISIBILITY",
                 })
 
-            # Head-pose monitoring does not require visible eyes. Keep a sustained
-            # head-turn warning available even while sunglasses hide the eyes.
-            if head_info["head_turn_active"]:
+            # A head turn alone is not an alert unless fresh vehicle speed
+            # is above 40 km/h and sideways yaw persists for more than 10 seconds.
+            if sideways_info["active"]:
                 state_info.update({
-                    "state": "distracted",
-                    "alert": "WARNING: Sustained head turn detected.",
+                    "state": "speed_distraction",
+                    "alert": (
+                        "ALERT: Sideways distraction above 40 km/h for more "
+                        "than 10 seconds."
+                    ),
                 })
 
             if phone_box is not None:
@@ -676,9 +713,12 @@ class DriverMonitor:
         elif drowsy:
             self.driver_state = "drowsy"
             alert_msg = "WARNING: Sustained closed-eye ratio indicates drowsiness."
-        elif head_turn_active:
-            self.driver_state = "distracted"
-            alert_msg = "WARNING: Sustained head turn detected."
+        elif sideways_info["active"]:
+            self.driver_state = "speed_distraction"
+            alert_msg = (
+                "ALERT: Sideways distraction above 40 km/h for more "
+                "than 10 seconds."
+            )
         elif not head_info["head_pose_calibrated"]:
             self.driver_state = "calibrating"
             alert_msg = "CALIBRATING HEAD POSE - FACE FORWARD"
@@ -699,6 +739,7 @@ class DriverMonitor:
             "head_pose_calibrated": head_info["head_pose_calibrated"],
             "head_turn_active": head_turn_active,
             "head_turn_candidate_seconds": head_info["head_turn_candidate_seconds"],
+            **sideways_fields,
             "eyes_closed_seconds": round(closed_duration, 2),
             "sleeping_threshold_seconds": self.eye_closure_timer.required_seconds,
             "sleeping_progress": min(
@@ -754,6 +795,7 @@ class DriverMonitor:
             "face_detected":      (255, 255, 0),
             "calibrating":         (0, 165, 255),
             "vision_unavailable": (0, 0, 255),
+            "speed_distraction": (0, 165, 255),
         }
         color = color_map.get(state, (255, 255, 255))
 
