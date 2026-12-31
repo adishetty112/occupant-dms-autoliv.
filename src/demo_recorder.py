@@ -41,6 +41,7 @@ STATE_COLORS = {
     "drowsy":             C_ORANGE,
     "sleeping":           C_RED,
     "distracted":         (0, 220, 255),
+    "speed_distraction":  (0, 165, 255),
     "phone_use":          C_RED,
     "face_detected":      (255, 255, 0),
     "calibrating":         C_ORANGE,
