@@ -404,16 +404,18 @@ class SpeedGatedSidewaysDistraction:
     ) -> dict:
         current = time.monotonic() if now is None else float(now)
 
+        try:
+            speed = float(speed_kmh)
+        except (TypeError, ValueError):
+            speed = float("nan")
         if (
             speed_kmh is None
             or isinstance(speed_kmh, bool)
-            or not isfinite(float(speed_kmh))
-            or float(speed_kmh) < 0.0
+            or not isfinite(speed)
+            or speed < 0.0
         ):
             self.reset()
             return {"active": False, "elapsed_seconds": 0.0, "status": "speed_unavailable"}
-
-        speed = float(speed_kmh)
         if speed < self.speed_threshold_kmh:
             self.reset()
             return {"active": False, "elapsed_seconds": 0.0, "status": "below_speed_threshold"}
@@ -425,10 +427,14 @@ class SpeedGatedSidewaysDistraction:
                 "status": "threshold_boundary_unspecified",
             }
 
+        try:
+            yaw = float(yaw_degrees)
+        except (TypeError, ValueError):
+            yaw = float("nan")
         if (
             yaw_degrees is None
             or isinstance(yaw_degrees, bool)
-            or not isfinite(float(yaw_degrees))
+            or not isfinite(yaw)
         ):
             self.reset()
             return {"active": False, "elapsed_seconds": 0.0, "status": "head_pose_unavailable"}
@@ -440,7 +446,7 @@ class SpeedGatedSidewaysDistraction:
             self.reset()
         self.last_observed_at = current
 
-        sideways_yaw = abs(float(yaw_degrees))
+        sideways_yaw = abs(yaw)
         if self.sideways:
             if sideways_yaw <= self.yaw_exit_degrees:
                 self.reset()
