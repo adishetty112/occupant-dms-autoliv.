@@ -176,6 +176,19 @@ To skip the optional FaceAttribNet download:
 powershell -ExecutionPolicy Bypass -File .\tools\setup_windows.ps1 -SkipModelDownload
 ```
 
+## Daydreaming condition
+
+The RGB monitor checks for a stable calibrated face/head pose and centered iris
+positions in both eyes. If this condition persists for more than 10 seconds,
+the first occurrence plays three beeps, the second plays a louder beep, and
+the third raises a CRITICAL alert. Gaze and pose thresholds are configurable in
+`config/drowsiness.toml` and must be validated for the installed camera
+position and real driver recordings. The occurrence count resets after the
+existing prolonged no-face timeout.
+
+See [docs/daydreaming_detection.md](docs/daydreaming_detection.md) for the
+condition logic, escalation, audio behavior, and validation boundary.
+
 ## Run the Complete DMS (single entry point)
 
 Run the complete application from the repository root:
