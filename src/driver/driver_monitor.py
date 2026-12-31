@@ -17,6 +17,7 @@ from .temporal_conditions import (
     SpeedGatedSidewaysDistraction,
     classify_drowsiness_eye_state,
 )
+from .daydreaming import DaydreamingMonitor
 
 # --- Constants ---
 DEFAULT_CONFIG = {
@@ -48,6 +49,18 @@ DEFAULT_CONFIG = {
     "sunglasses_history_size": 3,
     "eye_closed_probability": 0.20,
     "eye_open_probability": 0.50,
+    "daydreaming_seconds": 10.0,
+    "daydreaming_rearm_seconds": 2.0,
+    "daydream_pose_stability_seconds": 0.5,
+    "daydream_max_yaw_span_degrees": 5.0,
+    "daydream_max_pitch_span_degrees": 5.0,
+    "daydream_neutral_yaw_degrees": 12.0,
+    "daydream_neutral_pitch_degrees": 10.0,
+    "daydream_gaze_center_x": 0.5,
+    "daydream_gaze_center_y": 0.5,
+    "daydream_gaze_horizontal_tolerance": 0.18,
+    "daydream_gaze_vertical_tolerance": 0.25,
+    "daydream_gaze_grace_seconds": 0.35,
 }
 
 
@@ -282,6 +295,7 @@ class DriverMonitor:
         self.yaw_baseline_degrees = None
         self.pitch_baseline_samples = []
         self.pitch_baseline_degrees = None
+        self.daydreaming_monitor = DaydreamingMonitor(self.config)
 
         print("[DriverMonitor] Initialized with MediaPipe Face Mesh")
 
@@ -497,6 +511,14 @@ class DriverMonitor:
         }
 
         if not result.multi_face_landmarks:
+            daydream_info = self.daydreaming_monitor.update(
+                None,
+                face_valid=False,
+                head_pose_calibrated=False,
+                yaw=None,
+                pitch=None,
+                eye_state="uncertain",
+            )
             self.no_face_frames += 1
             self.ear_counter = 0
             self.eye_state_filter.reset()
@@ -509,6 +531,7 @@ class DriverMonitor:
             self.sideways_distraction_filter.reset()
             self.perclos_buffer.clear()
             self.driver_state = "no_face"
+            state_info.update(daydream_info)
             # Do not carry a previous driver's eyewear state across a prolonged
             # loss of face tracking. The next detected face must be reclassified.
             if self.no_face_frames >= 15:
@@ -520,6 +543,7 @@ class DriverMonitor:
                 self.pitch_baseline_samples.clear()
                 self.pitch_baseline_degrees = None
                 self.head_turn_filter.reset()
+                self.daydreaming_monitor.reset_session()
             return (self._draw(frame, state_info) if draw else frame), state_info
 
         self.no_face_frames = 0
@@ -578,6 +602,15 @@ class DriverMonitor:
         state_info.update(sideways_fields)
 
         if visibility["vision_status"] != "available":
+            daydream_info = self.daydreaming_monitor.update(
+                None,
+                face_valid=False,
+                head_pose_calibrated=False,
+                yaw=None,
+                pitch=None,
+                eye_state="uncertain",
+            )
+            state_info.update(daydream_info)
             self.ear_counter = 0
             self.eye_state_filter.reset()
             self.drowsy_eye_state_filter.reset()
@@ -655,6 +688,15 @@ class DriverMonitor:
 
         now = time.monotonic()
         stable_eye_state = self.eye_state_filter.update(raw_eye_state, now=now)
+        daydream_info = self.daydreaming_monitor.update(
+            landmarks,
+            face_valid=face_geometry_is_valid(landmarks, w, h),
+            head_pose_calibrated=head_info["head_pose_calibrated"],
+            yaw=head_info["yaw"],
+            pitch=head_info["pitch"],
+            eye_state=stable_eye_state,
+            now=now,
+        )
 
         # Drowsiness uses a separate, more permissive classifier and filter.
         # The sleeping timer below continues to use stable_eye_state unchanged.
@@ -723,6 +765,9 @@ class DriverMonitor:
                 "ALERT: Sideways distraction above 40 km/h for more "
                 "than 10 seconds."
             )
+        elif daydream_info["daydreaming_active"]:
+            self.driver_state = "daydreaming"
+            alert_msg = "DAYDREAMING: Face and eyes looking straight for more than 10 seconds."
         elif not head_info["head_pose_calibrated"]:
             self.driver_state = "calibrating"
             alert_msg = "CALIBRATING HEAD POSE - FACE FORWARD"
@@ -768,6 +813,7 @@ class DriverMonitor:
             "right_eye_open_probability": attributes.get("right_eye_open"),
             "phone_detected": phone_box is not None,
         }
+        state_info.update(daydream_info)
 
         # Phone-use object result was computed independently above.
         if phone_box is not None and state_info["state"] not in ("sleeping", "drowsy"):
@@ -800,6 +846,7 @@ class DriverMonitor:
             "calibrating":         (0, 165, 255),
             "vision_unavailable": (0, 0, 255),
             "speed_distraction": (0, 165, 255),
+            "daydreaming": (0, 215, 255),
         }
         color = color_map.get(state, (255, 255, 255))
 
