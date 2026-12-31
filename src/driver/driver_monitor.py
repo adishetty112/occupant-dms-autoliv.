@@ -527,7 +527,11 @@ class DriverMonitor:
         head_info = self._update_head_pose(landmarks, w, h)
         sideways_info = self.sideways_distraction_filter.update(
             vehicle_speed_kmh,
-            head_info["yaw"],
+            (
+                head_info["yaw"]
+                if head_info["yaw_raw"] is not None
+                else None
+            ),
         )
         sideways_fields = {
             "vehicle_speed_kmh": vehicle_speed_kmh,
