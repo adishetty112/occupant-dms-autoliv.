@@ -87,7 +87,9 @@ class SpeedGatedSidewaysDistractionTests(unittest.TestCase):
     def test_above_40_requires_strictly_more_than_10_seconds(self):
         rule = self.make_rule()
         rule.update(40.1, 30.0, now=0.0)
-        at_ten = rule.update(40.1, 30.0, now=10.0)
+        at_ten = None
+        for frame_index in range(1, 21):
+            at_ten = rule.update(40.1, 30.0, now=frame_index * 0.5)
         after_ten = rule.update(40.1, 30.0, now=10.01)
         self.assertFalse(at_ten["active"])
         self.assertTrue(after_ten["active"])
