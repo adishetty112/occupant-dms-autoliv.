@@ -89,6 +89,66 @@ class FaceStabilityTests(unittest.TestCase):
         self.assertFalse(gate.update(moved, face_valid=True, now=0.6))
 
 
+class DaydreamingDiagnosticsTests(unittest.TestCase):
+    def test_reports_head_calibration_as_block_reason(self):
+        monitor = DaydreamingMonitor()
+        result = monitor.update(
+            centered_landmarks(),
+            face_valid=True,
+            head_pose_calibrated=False,
+            yaw=None,
+            pitch=None,
+            eye_state="open",
+            now=0.0,
+        )
+        self.assertEqual(result["daydreaming_block_reason"], "HEAD_POSE_CALIBRATING")
+        self.assertFalse(result["pose_stable"])
+
+    def test_exposes_individual_iris_positions_when_gaze_is_valid(self):
+        monitor = DaydreamingMonitor({"daydream_pose_stability_seconds": 0.5})
+        landmarks = centered_landmarks()
+        result = None
+        for timestamp in (0.0, 0.25, 0.5):
+            result = monitor.update(
+                landmarks,
+                face_valid=True,
+                head_pose_calibrated=True,
+                yaw=0.0,
+                pitch=0.0,
+                eye_state="open",
+                now=timestamp,
+            )
+        self.assertEqual(result["daydreaming_block_reason"], "READY")
+        self.assertAlmostEqual(result["eye_gaze_left_horizontal"], 0.5)
+        self.assertAlmostEqual(result["eye_gaze_right_horizontal"], 0.5)
+
+    def test_reports_off_centre_gaze_as_block_reason(self):
+        monitor = DaydreamingMonitor({"daydream_pose_stability_seconds": 0.5})
+        centred = centered_landmarks()
+        for timestamp in (0.0, 0.25, 0.5):
+            monitor.update(
+                centred,
+                face_valid=True,
+                head_pose_calibrated=True,
+                yaw=0.0,
+                pitch=0.0,
+                eye_state="open",
+                now=timestamp,
+            )
+        off_centre = centered_landmarks()
+        off_centre[468] = SimpleNamespace(x=0.39, y=0.40)
+        off_centre[473] = SimpleNamespace(x=0.69, y=0.40)
+        result = monitor.update(
+            off_centre,
+            face_valid=True,
+            head_pose_calibrated=True,
+            yaw=0.0,
+            pitch=0.0,
+            eye_state="open",
+            now=0.6,
+        )
+        self.assertEqual(result["daydreaming_block_reason"], "GAZE_OFF_CENTER")
+
 class DaydreamingEscalationTests(unittest.TestCase):
     def test_first_event_occurs_only_after_more_than_ten_seconds(self):
         gate = DaydreamingEscalator(required_seconds=10.0, rearm_seconds=2.0)
