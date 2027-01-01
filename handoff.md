@@ -1,113 +1,133 @@
 # Handoff
 
 ## Goal
-Provide a DMS demo that keeps the existing normal RGB driver-monitoring pipeline running and lets the operator switch the preview between NORMAL RGB, THERMAL, and BOTH. When the MLX90640 arrives, verify live sensor acquisition and side-by-side display without breaking RGB monitoring; do not claim thermal drowsiness/yawn/eye detection or validated sensor fusion.
+
+Complete the Autoliv dual-camera Driver Monitoring System requirements in the canonical repository `adishetty112/occupant-dms-autoliv.` (local folder: `occupant-dms-autoliv-dual-camera`). Implement each requirement from the supplied DMS requirements PDF one at a time, preserve existing working behaviour, and validate each change with automated tests and real-camera testing before moving on. Requirement 2 is implemented but still needs live webcam/speaker validation; the next requirement is Requirement 3 (one-eye closure -> Critical).
 
 ## Current State
-- Remote integration branch: `feature/dual-camera-fusion`. Latest known commit: `dd63bc2d04aed82c0d2cf3989ea7771cc165347e`.
-- `src/demo_recorder.py` now contains clickable preview controls and optional lazy MLX90640 initialization. RGB analysis continues in all display modes. BOTH displays the RGB DMS preview beside a rendered 32x24 thermal temperature map.
-- Thermal hardware is not available yet. The thermal display and I2C read path are therefore NOT hardware-tested.
-- Thermal is only a raw temperature visualization. No trained/validated MLX90640 presence model is integrated into the DMS UI; no thermal eye, yawn, sleep, or drowsiness capability exists.
-- Existing RGB driver monitoring and the rest of the DMS pipeline were not redesigned in this UI change. Their normal operation has not been re-tested as part of this change.
-- Unit tests already present for `DualCameraMonitor` cover RGB-only, raw thermal data reporting, and thermal read failure fallback. They have NOT been run in this session. A GitHub Actions run was not returned for the latest commit when checked; CI success is unverified.
-- Local Windows checkout state is unverified. Last known local branch was `feature/thermal-camera` at `9c863af3`; a prior status showed 22,685 tracked `.venv` files and many local environment changes. Do not assume the user has switched to the integration branch or successfully stashed anything.
+
+- Canonical repository: `adishetty112/occupant-dms-autoliv.`; branch: `main`.
+- Latest known remote HEAD: `64af8bfe1a59ccff74cb0ee81590100b1e1c9c40` — `test: reset daydreaming on off-centre gaze with uncertain eye state`.
+- Requirement 1 (speed-gated sideways distraction) already exists on `main` from earlier work. Do not replace or regress it.
+- Requirement 2 (daydreaming) is implemented in the RGB Face Mesh path: stable face position/scale, stable calibrated head pose, centred iris gaze in both eyes, and a strict >10-second timer. First event plays three beeps; second plays a longer/louder beep; third logs/shows CRITICAL and plays a critical audio pattern.
+- Latest CI run for HEAD `64af8bfe1a59ccff74cb0ee81590100b1e1c9c40` passed: https://github.com/adishetty112/occupant-dms-autoliv./actions/runs/52943755371. The workflow compiled integration modules and ran the tests successfully (7 test groups, 57 tests in total in the log).
+- Requirement 2 has NOT yet been tested on the user's actual webcam or speakers. Do not describe it as field-validated or safety-certified.
+- User's VS Code Explorer showed modified local files/folders (including `.gitignore`, `README.md`, `requirements.txt`, and indicators on `.github`, `config`, `docs`, `src`). Exact local Git status was not collected. Preserve these changes; do not reset, checkout-overwrite, stash, or force-pull.
+- No source changes for Requirement 3 have been made yet.
 
 ## Files in Play
-- `src/demo_recorder.py` — modified on `feature/dual-camera-fusion`; adds preview controls, lazy MLX90640 connection/read, thermal heat-map rendering, and RGB/thermal/both display selection. Not runtime-tested.
-- `README.md` — modified; documents the three preview modes and thermal limitations.
-- `docs/dual_camera_architecture.md` — modified; documents preview behavior and the distinction between raw thermal display and validated fusion.
-- `.github/workflows/dual-camera-fusion-tests.yml` — modified; CI compile step now includes `src/demo_recorder.py`.
-- `src/fusion/dual_camera_monitor.py` — existing integration module; runs RGB analysis and polls optional thermal source, reports sensor status and temperature range only.
-- `src/thermal/mlx90640_source.py` — existing MLX90640 I2C source; imports Adafruit hardware dependencies lazily in its constructor and returns a 24x32 Celsius array.
-- `src/main.py` — existing optional thermal integration entry point; thermal config defaults disabled. The new clickable selector was added to `src/demo_recorder.py`, not this entry point.
-- `config/drowsiness.toml` — contains `[thermal]` settings; `enabled = false`, `refresh_hz = 2`, `poll_seconds = 0.5`.
-- `tests/test_dual_camera_monitor.py` — existing three mocked integration tests; execution remains unverified.
-- `requirements-mlx90640.txt` — Raspberry Pi sensor dependencies: Adafruit Blinka and MLX90640 driver, NumPy, OpenCV.
-- Local-only issue to inspect separately: `.venv/` is tracked by Git in the Windows checkout; `.gitignore` alone cannot untrack it. A local `requirements.backup.txt` and an accidental untracked file named `how --stat --oneline HEAD` were also reported. Their current presence/content is unverified. Do not delete or overwrite them without inspection.
+
+Files changed remotely for Requirement 2:
+- `src/driver/daydreaming.py` — new detector; stable head pose, in-frame face centre/scale, iris-centre gaze, episode timing and escalation.
+- `src/alerts/audio_alerts.py` — new WAV-based asynchronous beep player; Windows uses `winsound`; Linux/macOS use `aplay`, `paplay`, or `afplay`.
+- `src/driver/driver_monitor.py` — integrates daydreaming monitor into the existing RGB Face Mesh driver pipeline and exposes daydreaming state/event fields.
+- `src/alerts/alert_engine.py` — adds INFO first/second occurrence rules and CRITICAL third occurrence rule, plus `process_daydreaming_event`.
+- `src/demo_recorder.py` — handles events, plays audio, shows daydreaming progress in HUD, closes audio player on shutdown.
+- `config/drowsiness.toml` — adds configurable timing, pose, face-stability, gaze and grace thresholds.
+- `tests/test_daydreaming.py` — gaze, pose/face stability, >10-second trigger, episode latch, escalation and uncertain-eye regression tests.
+- `tests/test_audio_alerts.py` — beep patterns and WAV generation tests.
+- `tests/test_alert_engine_conditions.py` — INFO/CRITICAL alert mapping tests.
+- `.github/workflows/dual-camera-fusion-tests.yml` — compiles new modules and runs daydreaming/audio tests in CI.
+- `README.md` — documents daydreaming condition and validation.
+- `docs/daydreaming_detection.md` — implementation details, configurable thresholds and validation limits.
+- `handoff.md` — this handoff document.
+
+Other existing relevant files (do not assume they were changed for Requirement 2):
+- `src/driver/temporal_conditions.py` — existing timing/debouncing helpers, including Requirement 1 speed-gated distraction support.
+- `src/telemetry/vehicle_speed.py` — existing speed input for Requirement 1.
+- `src/driver/driver_monitor.py` — also contains existing eye-closure/drowsiness and head-pose logic; inspect before implementing Requirement 3.
+- `src/demo_recorder.py` — canonical live demo integration path.
+- `tests/` — existing tests; run focused and full suites before concluding.
 
 ## Changes Made
-- Added a camera-mode state dictionary and mouse callback in `src/demo_recorder.py`. Clicking the top preview controls selects `rgb`, `thermal`, or `both`.
-- Added `_draw_camera_selector()` to render the controls.
-- Added `_thermal_preview()` to scale the MLX90640 24x32 raw temperature array into a display-only heat map, with min/max Celsius labels and an explicit limitation label.
-- Added `_update_thermal_input()` to initialize the MLX90640 only after a thermal view is selected and poll it at 0.5-second intervals. Missing dependencies/sensor errors are shown in the thermal panel; RGB analysis continues.
-- Added thermal-source cleanup on normal demo shutdown.
-- Kept the existing RGB analysis path and RGB-only recording output. The thermal view is currently a preview, not a validated fused inference input.
-- Updated README and dual-camera architecture documentation.
-- Updated the GitHub Actions compile command to include `src/demo_recorder.py`.
-- No dependency installation, local Windows file edits, hardware test, or verified test run was performed in this session.
+
+- Added `DaydreamingMonitor`, `PoseStabilityGate`, `FaceStabilityGate`, `DaydreamingEscalator`, and `estimate_eye_gaze` in `src/driver/daydreaming.py`.
+- The daydreaming condition uses MediaPipe refined 478-point Face Mesh iris landmarks (indices 468 and 473) and eye-corner/eyelid landmarks. Both eyes must be centred within configurable tolerances.
+- Head pose must be calibrated and remain in neutral yaw/pitch limits with limited variation over a stability window. Face centre and apparent width must also remain stable over a window.
+- Timer fires only when elapsed time is strictly greater than 10 seconds (not at exactly 10.0).
+- One continuous episode emits one event only. It re-arms after the condition is false for 2 seconds. Occurrence count resets after the existing prolonged no-face boundary (15 consecutive no-face frames in the current driver monitor).
+- Added three occurrence patterns to `AudioAlertPlayer`: first = three short beeps; second = one longer beep at higher PCM amplitude; third = three-tone critical pattern. Audio playback is on a daemon worker thread.
+- Added alert rules: first and second events are INFO; third is CRITICAL.
+- Added configuration keys in `config/drowsiness.toml`: `daydreaming_seconds`, `daydreaming_rearm_seconds`, `daydream_pose_stability_seconds`, `daydream_face_stability_seconds`, `daydream_face_center_span`, `daydream_face_scale_variation`, `daydream_max_yaw_span_degrees`, `daydream_max_pitch_span_degrees`, `daydream_neutral_yaw_degrees`, `daydream_neutral_pitch_degrees`, `daydream_gaze_center_x`, `daydream_gaze_center_y`, `daydream_gaze_horizontal_tolerance`, `daydream_gaze_vertical_tolerance`, and `daydream_gaze_grace_seconds`.
+- No new Python package was added for Requirement 2. Audio uses the Python standard library.
+- Latest known CI for final code SHA passed; still needs local and live validation.
 
 ## Dead Ends — Do Not Retry
-- Treating an MLX90640 32x24 array as a high-resolution face camera is invalid. It cannot provide facial landmarks, eye contours, yawning geometry, or head pose. Use it only for coarse thermal patterns / possible person-presence research.
-- Do not claim thermal presence classification from raw temperature min/max. Raw temperatures are not a trained classifier.
-- Do not blindly restore `requirements.backup.txt` as `requirements.txt`. The reported backup contains a large environment-style package list and conflicting OpenCV pins; it is not established as the canonical project dependency file.
-- Do not expect `.gitignore` to remove already tracked `.venv` files. The local Git index reportedly contains 22,685 tracked environment files.
-- Do not run `git reset --hard`, `git clean`, `git checkout --`, or broad destructive cleanup to fix the local environment. The checkout has user-local changes and tracked virtual-environment files.
-- Do not assume the prior suggested `git stash push -u` or branch-switch commands were executed. There is no user-provided confirmation or terminal output.
-- Do not report tests or GitHub Actions as passing without fetching an actual successful run. No run was returned for the latest commit when checked.
+
+- Do not work in the older `occupant-dms-autoliv-main` folder. It is reference/backup only. The canonical folder is `occupant-dms-autoliv-dual-camera`.
+- Do not modify the friend repository or older repo. The canonical remote is `https://github.com/adishetty112/occupant-dms-autoliv..` (the repository name ends with a period).
+- Do not create ZIPs or ask the user to manually copy changed source files. Make authorised source changes directly in the canonical GitHub repository and give exact local `git pull`/test commands.
+- Do not claim GitHub edits have automatically changed the user's Windows working tree. They must sync with Git after first preserving/checking local modifications.
+- Do not blindly run `git pull` while the working tree is dirty. User's VS Code Explorer visibly showed modified files; exact status is unknown.
+- Do not reinstall Python or project dependencies without a concrete import/install failure. User already has a working project-local Python 3.11 environment and has successfully launched `run_dms.py`.
+- Avoid installing both `opencv-python` and `opencv-contrib-python` distributions together; they can overwrite shared `cv2` files and caused earlier import trouble. The repository requirements were set to one OpenCV distribution.
+- Do not claim the MLX90640 thermal camera can scan face/eyes/forehead. It is only 32x24 thermal data and cannot provide detailed facial landmarks. A higher-resolution thermal imager and a suitable validated model would be required.
+- A previous daydreaming CI run failed after an incomplete stability-window test setup. The test was corrected to provide the full window; the final run at SHA `64af8bfe1a59ccff74cb0ee81590100b1e1c9c40` passed. Do not revert the corrected test.
 
 ## Key Decisions & Assumptions
-- The integration work is isolated on `feature/dual-camera-fusion`; do not merge it into `main` or the frozen normal-camera baseline without review and validation.
-- RGB remains the primary detailed driver-monitoring sensor. Thermal acquisition is optional and must fail independently.
-- Thermal initialization is lazy in the demo UI so RGB-only use does not require Raspberry Pi thermal packages or attached hardware.
-- The MLX90640 driver uses Adafruit CircuitPython APIs and I2C address 0x33 by default; actual breakout pinout, power/logic voltage, bus compatibility, and address must be checked against the purchased board.
-- The DMS preview uses OpenCV mouse callbacks. Verify controls are clickable in the actual fullscreen/window mode and that the control overlay does not obscure important HUD information.
-- Recording currently writes the RGB DMS frame, not the thermal panel or a synchronized dual-camera recording. Confirm desired recording behavior with the user before changing it.
-- Thermal preview is polled synchronously in the main demo loop. If sensor reads block too long, this can reduce RGB display responsiveness; measure on hardware before deciding whether a worker/thread is needed.
-- The code's UI mode is separate from `src/main.py`'s optional `DualCameraMonitor` path. Decide which entry point is the intended primary demo before consolidating them.
+
+- Work only in `occupant-dms-autoliv-dual-camera`, remote `adishetty112/occupant-dms-autoliv.`, branch `main`.
+- Keep requirements PDF semantics: straight face/head/eyes for MORE than 10 seconds; first three beeps, second louder beep, third Critical.
+- The PDF does not define gaze/pose tolerances, how long a condition must clear before re-arming, or the exact loudness. Current values are initial engineering assumptions, not user-approved calibration values. Verify them on real video and speaker hardware.
+- “Looking straight for >10 seconds” can describe normal attentive driving. This is a potential false-positive risk inherent in the supplied requirement. Do not silently change the requested condition, but explicitly report this risk and seek user direction if calibration/testing shows unacceptable false alerts.
+- Face gaze is only available when refined Face Mesh iris landmarks and reliable eye visibility are available. Sunglasses/occlusion may make this condition unavailable; do not infer straight gaze from missing landmarks.
+- The first and second alert levels are INFO in the alert log because the PDF only specifies audio escalation for those occurrences. The third is CRITICAL.
+- Occurrence counter currently resets after the driver's face has been absent for 15 consecutive frames. This session boundary is an implementation choice and should be checked with the user if they want escalation to persist across brief camera loss or driver changes.
+- Existing app runtime is Windows, Python 3.11, VS Code PowerShell. User has successfully run the DMS using camera index 1.
+- User prefers one requirement at a time, exact commands, no unnecessary dependency reinstall, no speculative success claims, and preserving existing work.
 
 ## Next Steps
-1. In the existing Windows checkout, run these non-destructive checks first:
+
+1. **First action next session: inspect local changes without modifying anything.** In VS Code PowerShell, from the canonical repo root run:
    ```powershell
-   git status --short --untracked-files=normal
+   git status --short
    git branch --show-current
-   git log -1 --oneline
+   git rev-parse HEAD
    git remote -v
    ```
-   Review the output before switching branches or stashing. Preserve all local changes.
-2. Fetch and verify the remote integration branch:
+   Review and preserve the user's local modifications. Do not reset/revert them.
+2. Compare local HEAD and dirty files with remote `main`. If the local modifications are unrelated, preserve them (commit or stash only with the user's approval) before syncing. Then fast-forward safely:
    ```powershell
-   git fetch origin
-   git log -1 --oneline origin/feature/dual-camera-fusion
+   git pull --ff-only origin main
    ```
-3. If the working tree is clean or all local changes have been safely backed up, create a separate worktree rather than disturbing the current checkout:
+3. Activate/use the existing environment; do not reinstall packages:
    ```powershell
-   git worktree add ..\occupant-dms-autoliv-dual-camera origin/feature/dual-camera-fusion
-   code ..\occupant-dms-autoliv-dual-camera
+   .\.venv\Scripts\Activate.ps1
+   python --version
    ```
-   Check that the target folder does not already exist first.
-4. In the integration worktree, inspect the diff and compile the changed Python files:
+   Expected interpreter is Python 3.11.
+4. Run Requirement 2 focused tests:
    ```powershell
-   git diff origin/feature/dual-camera-fusion~4..HEAD -- src/demo_recorder.py README.md docs/dual_camera_architecture.md .github/workflows/dual-camera-fusion-tests.yml
-   python -m py_compile src/demo_recorder.py src/main.py src/fusion/dual_camera_monitor.py src/thermal/mlx90640_source.py
+   python -m unittest discover -s tests -p "test_daydreaming.py" -v
+   python -m unittest discover -s tests -p "test_audio_alerts.py" -v
+   python -m unittest discover -s tests -p "test_alert_engine_conditions.py" -v
    ```
-   Adjust the diff range if the branch history changes.
-5. Run the focused tests in an environment with NumPy and OpenCV installed:
+5. If focused tests pass, launch live DMS:
    ```powershell
-   python -m unittest discover -s tests -p "test_dual_camera_monitor.py" -v
+   $env:DMS_CAMERA_INDEX = "1"
+   python run_dms.py
    ```
-   Then run the repository's full test suite if dependencies are available:
-   ```powershell
-   python -m unittest discover -s tests -v
-   ```
-6. Inspect GitHub Actions for the latest branch commit and read job logs. Record actual pass/fail results; do not infer success from workflow file presence.
-7. With RGB hardware only, test the normal RGB preview and confirm no import/runtime regression. Select THERMAL and BOTH to confirm a clear unavailable status while RGB monitoring continues. Do not require sensor packages on Windows just to use RGB.
-8. When the MLX90640 arrives, verify its exact model/breakout, pinout, logic voltage, I2C wiring, and address. On the target Raspberry Pi, install `requirements-mlx90640.txt`, verify I2C detection, then test raw sensor reads and the three UI modes. Keep thermal disabled in `config/drowsiness.toml` unless using the separate `src/demo_recorder.py` selector and the sensor is confirmed working.
-9. Measure thermal read latency and its effect on RGB frame rate. If blocking reads cause stalls, move acquisition to a bounded background worker with stale-frame/error reporting and tests.
-10. Only after tests and hardware checks, decide whether to integrate the trained MLX90640 person-presence model. Keep it separate from RGB eye/yawn/drowsiness logic until independent validation supports an explicit fusion rule.
+   Test straight-ahead gaze for >10 seconds, look away long enough to re-arm, repeat for the second and third events; confirm the three-beep pattern, louder second beep, third CRITICAL alert, and no repeated alerts during one uninterrupted episode. Record false positives/negatives and actual speaker audibility. Do not call Requirement 2 complete until live validation is reported.
+6. Only after Requirement 2 validation, start Requirement 3 (one-eye closure -> Critical). First inspect existing eye-state classifier, eye filters/timers, state priority, alert engine, and tests. Reuse existing eye landmarks/classification; add a robust one-eye-only closure condition without breaking bilateral sleep/drowsiness handling. Implement and test Requirement 3 alone.
+7. Continue one PDF requirement at a time. Preserve Requirement 1 and 2 behaviour; run relevant tests and CI after each change.
 
 ## Open Questions
-- Has the user already switched the local checkout to `feature/dual-camera-fusion`, or is it still on `feature/thermal-camera`?
-- Did the user run any stash or branch-switch commands after the previous instruction? No confirmation is available.
-- Is the target hardware definitely the MLX90640 55-degree breakout, and which exact board/vendor and Raspberry Pi model will be used?
-- Should the final demo record only the RGB DMS output, or should it also record the thermal panel / synchronized two-camera output?
-- Is `src/demo_recorder.py` the intended primary application, or should the camera selector also be integrated into `src/main.py`?
-- Should THERMAL mode replace the RGB view (current behavior) or should RGB analysis remain visible in a smaller pane even in THERMAL mode (current code continues RGB analysis but hides its preview)?
+
+- Does the user want the daydreaming occurrence counter to persist across short face-loss/camera interruptions, or is the current 15-frame no-face reset acceptable?
+- What exact audio loudness should the second beep have? The current implementation uses higher PCM amplitude, but perceived loudness depends on speaker and OS volume.
+- Does the user accept the current initial gaze/pose thresholds after live testing, or should they be calibrated from representative driver video?
+- What should count as a separate daydreaming occurrence if the condition clears only briefly? Current re-arm interval is 2 seconds.
+- Requirement 1 depends on a vehicle-speed source and threshold handling; verify its actual source and behaviour during full integration rather than assuming a physical CAN/OBD feed is connected.
 
 ## Environment Notes
-- Repository: `adishetty112/occupant-dms-autoliv.` (the trailing period is part of the repository name).
-- Integration branch: `feature/dual-camera-fusion`; latest known commit `dd63bc2d04aed82c0d2cf3989ea7771cc165347e`.
-- Windows local checkout last known path: `C:\Users\ADISH SHETTY\Downloads\occupant-dms-autoliv-main-extracted (2)\occupant-dms-autoliv-main`.
-- Local Python environment previously shown as `(dms311)`; project targets Python 3.11.
-- Previous local Git status showed `feature/thermal-camera` ahead of `origin/feature/thermal-camera` by one commit, with many tracked `.venv` modifications/deletions, modified `.gitignore` and `requirements.txt`, and untracked `requirements.backup.txt` plus `how --stat --oneline HEAD`. Current status is unknown.
-- Thermal hardware dependencies belong in `requirements-mlx90640.txt`; do not install Pi-specific dependencies on Windows unless intentionally testing that environment.
-- No MT5/trading software is relevant to this repository.
+
+- Windows + VS Code PowerShell.
+- Canonical local project directory:
+  `C:\Users\ADISH SHETTY\Downloads\occupant-dms-autoliv-main-extracted (2)\occupant-dms-autoliv-dual-camera`
+- Local virtual environment: `.venv`; activate with:
+  `\.venv\Scripts\Activate.ps1`
+- Use Python 3.11. User previously confirmed MediaPipe 0.10.21, OpenCV 4.11.0, NumPy 1.26.4, and Ultralytics installed; `python run_dms.py` opened successfully.
+- Camera index used successfully: `$env:DMS_CAMERA_INDEX = "1"`.
+- Current known Git branch is intended to be `main`; verify locally. Remote branch is `origin/main`.
+- Local working tree is likely dirty. Screenshot showed modified `.gitignore`, `README.md`, `requirements.txt` and folder change indicators; exact filenames/status are unknown. Inspect before syncing.
+- Do not launch MT5, submit trading orders, or interact with the separate GoldAIBot project. This handoff is only for the Autoliv dual-camera DMS.
