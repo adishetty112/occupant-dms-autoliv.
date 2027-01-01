@@ -26,6 +26,7 @@ CAMERA_WIDTH = 1280
 CAMERA_HEIGHT = 720
 FPS = 30
 RECORD = True   # set False to just view without saving
+DAYDREAM_DEBUG = os.environ.get("DMS_DAYDREAM_DEBUG", "0") == "1"
 
 # Shared selector: RGB analysis remains active in every display mode.
 # --- Colors ---
@@ -372,6 +373,7 @@ def run_demo():
     frame_number = 0
     black_frame_count = 0
     first_frame_stats_logged = False
+    last_daydream_debug = 0.0
 
     pending_frame = first_frame
     while True:
@@ -419,6 +421,32 @@ def run_demo():
             sunglasses_probability=driver_info.get("sunglasses_probability"),
         )
         driver_info.update(camera_view.status())
+
+        if DAYDREAM_DEBUG:
+            debug_now = time.monotonic()
+            if debug_now - last_daydream_debug >= 1.0:
+                last_daydream_debug = debug_now
+                left_iris = (
+                    driver_info.get("eye_gaze_left_horizontal"),
+                    driver_info.get("eye_gaze_left_vertical"),
+                )
+                right_iris = (
+                    driver_info.get("eye_gaze_right_horizontal"),
+                    driver_info.get("eye_gaze_right_vertical"),
+                )
+                print(
+                    "[DaydreamDebug] "
+                    f"active={driver_info.get('daydreaming_active')} "
+                    f"timer={driver_info.get('daydreaming_seconds', 0.0):.2f}/"
+                    f"{driver_info.get('daydreaming_threshold_seconds', 10.0):.2f}s "
+                    f"blocked_by={driver_info.get('daydreaming_block_reason', 'UNKNOWN')} "
+                    f"head_straight={driver_info.get('head_straight')} "
+                    f"pose_stable={driver_info.get('pose_stable')} "
+                    f"face_stable={driver_info.get('face_motion_stable')} "
+                    f"gaze_centered={driver_info.get('eye_gaze_centered')} "
+                    f"iris_L={left_iris} iris_R={right_iris} "
+                    f"eye_state={driver_info.get('eye_state')}"
+                )
 
         # The demo recorder owns the single combined HUD. rPPG must return
         # analysis only, otherwise its own bottom-left text overlaps the demo HUD.
