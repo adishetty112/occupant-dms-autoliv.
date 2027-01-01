@@ -352,6 +352,27 @@ class DaydreamingMonitor:
         )
         condition = bool(face_valid and face_stable and head_straight and eyes_straight)
         event = self.escalator.update(condition, now=current)
+
+        # Explain which gate currently prevents the condition from accumulating.
+        # This is diagnostic only; it does not change the detector's behaviour.
+        if not face_valid:
+            block_reason = "FACE_NOT_VALID"
+        elif not head_pose_calibrated:
+            block_reason = "HEAD_POSE_CALIBRATING"
+        elif not head_straight:
+            block_reason = "HEAD_OUTSIDE_NEUTRAL"
+        elif not pose_stable:
+            block_reason = "HEAD_NOT_STABLE"
+        elif not face_motion_stable:
+            block_reason = "FACE_NOT_STABLE"
+        elif gaze is None:
+            block_reason = "IRIS_LANDMARKS_UNAVAILABLE"
+        elif not gaze["centered"]:
+            block_reason = "GAZE_OFF_CENTER"
+        elif not eyes_straight:
+            block_reason = "EYES_NOT_CONFIRMED_OPEN_OR_SAMPLE_STALE"
+        else:
+            block_reason = "READY"
         elapsed = (
             max(0.0, current - self.escalator.started_at)
             if condition and self.escalator.started_at is not None else 0.0
@@ -365,8 +386,14 @@ class DaydreamingMonitor:
             "face_stable": bool(face_stable),
             "face_motion_stable": bool(face_motion_stable),
             "head_straight": bool(head_straight),
+            "pose_stable": bool(pose_stable),
             "eyes_straight": bool(eyes_straight),
+            "daydreaming_block_reason": block_reason,
             "eye_gaze_centered": bool(gaze and gaze["centered"]),
             "eye_gaze_horizontal": round(float(gaze["horizontal"]), 3) if gaze is not None else None,
             "eye_gaze_vertical": round(float(gaze["vertical"]), 3) if gaze is not None else None,
+            "eye_gaze_left_horizontal": round(float(gaze["left_horizontal"]), 3) if gaze is not None else None,
+            "eye_gaze_right_horizontal": round(float(gaze["right_horizontal"]), 3) if gaze is not None else None,
+            "eye_gaze_left_vertical": round(float(gaze["left_vertical"]), 3) if gaze is not None else None,
+            "eye_gaze_right_vertical": round(float(gaze["right_vertical"]), 3) if gaze is not None else None,
         }
